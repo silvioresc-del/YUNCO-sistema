@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <html lang="es">
 <head>
+<script src="yunco-sync.js"></script>
 <script src="yunco-permisos.js"></script>
 <script>
 (function(){
@@ -211,6 +212,9 @@ td[style*="white-space:nowrap"], td[style*="white-space: nowrap"] { min-width: 1
 [title] { cursor: help; }
 button[title] { cursor: pointer; }
 
+.msg-ok,.msg-err{display:none;margin-top:10px;padding:10px 14px;border-radius:8px;font-size:13px;font-weight:600}
+.msg-ok{background:rgba(34,197,94,.15);color:#4ade80}
+.msg-err{background:rgba(239,68,68,.15);color:#f87171}
 </style>
 </head>
 <body>
@@ -352,7 +356,7 @@ button[title] { cursor: pointer; }
         <option value="salida">📤 Salidas</option>
         <option value="venta">💵 Ventas</option>
       </select>
-      <button class="btn btn-outline btn-sm" onclick="solAuth('Limpiar historial',()=>{S.s('yunco_hist_inv',[]);renderHist();})">🗑 Limpiar</button>
+      <button class="btn btn-outline btn-sm" onclick="limpiarHistorial()">🗑 Limpiar</button>
     </div>
     <div id="listaHist"></div>
   </div>
@@ -612,8 +616,7 @@ function goTab(t){
   if(t==='datos') renderEstadoDatos();
   if(t==='historial'){ renderHistorial(); }
   if(t==='alertas') renderAlertas();
-  if(t==='historial')renderHist();
-  if(t==='alertas')renderAlertas();
+  if(t==='consulta')renderConsulta();
   if(t==='consulta'){document.getElementById('consultaBusq').value='';document.getElementById('consultaResultados').innerHTML='<div class="vacio">Escribí para buscar productos.</div>';}
 }
 
@@ -993,127 +996,98 @@ function renderStock(){
   rows.forEach(r => el.appendChild(r));
 }
 
-// BUSCAR PROD MOV
+// BUSCAR PROD MOV (lee yunco_productos)
+function esMetro(p){return /metro|mts?$/i.test(String(p.unidadStock||''));}
+function prodsActivos(){return getProductos().filter(p=>p.activo!==false);}
 function buscarProdMov(inputId,resId,hiddenId){
   const q=document.getElementById(inputId).value.trim().toLowerCase();
   const resEl=document.getElementById(resId);
   if(!q){resEl.innerHTML='';return;}
-  const prods=getCatalogos().filter(p=>p.nombre.toLowerCase().includes(q)||p.categoria.toLowerCase().includes(q));
+  const prods=prodsActivos().filter(p=>(p.nombre||'').toLowerCase().includes(q)||(p.categoria||'').toLowerCase().includes(q)||(p.codigo||'').toLowerCase().includes(q));
   if(!prods.length){resEl.innerHTML='<div style="padding:8px 12px;font-size:13px;color:var(--muted);background:var(--card);border:1px solid var(--borde);border-radius:8px;margin-top:4px">Sin resultados</div>';return;}
   resEl.innerHTML='<div style="background:var(--card);border:1px solid var(--borde2);border-radius:8px;margin-top:4px;max-height:200px;overflow-y:auto">'+
-    prods.slice(0,10).map(p=>`<div onclick="selProdMov(${p.id},'${inputId}','${resId}','${hiddenId}')" style="padding:9px 14px;cursor:pointer;font-size:13px;border-bottom:1px solid var(--borde)">${p.nombre} <span style="color:var(--muted);font-size:11px">${p.categoria} · ${p.stock.toLocaleString()} ${p.unidad}</span></div>`).join('')+
+    prods.slice(0,10).map(p=>`<div onclick="selProdMov('${p.id}','${inputId}','${resId}','${hiddenId}')" style="padding:9px 14px;cursor:pointer;font-size:13px;border-bottom:1px solid var(--borde)">${p.nombre} <span style="color:var(--muted);font-size:11px">${p.categoria||''} · ${(p.stock||0).toLocaleString('es-AR')} ${p.unidadStock||''}</span></div>`).join('')+
   '</div>';
 }
 
 function selProdMov(id,inputId,resId,hiddenId){
-  const p=getCatalogos().find(x=>x.id===id);if(!p)return;
+  const p=getProductos().find(x=>x.id===id);if(!p)return;
   document.getElementById(inputId).value=p.nombre;
   document.getElementById(resId).innerHTML='';
   document.getElementById(hiddenId).value=id;
   const isEnt=hiddenId==='entId';
   const prefix=isEnt?'ent':'sal';
+  const pm=esMetro(p);
   const infoEl=document.getElementById(prefix+'Info');
   infoEl.style.display='block';
-  infoEl.textContent=`${p.nombre} — Stock actual: ${p.stock.toLocaleString()} ${p.unidad}${p.pm?' (se vende por metros)':''}`;
-  // mostrar campo metros si aplica
-  document.getElementById(prefix+'MetrosWrap').style.display=p.pm?'block':'none';
-  document.getElementById(prefix+'CantWrap').style.display=p.pm?'none':'block';
+  infoEl.textContent=`${p.nombre} — Stock actual: ${(p.stock||0).toLocaleString('es-AR')} ${p.unidadStock||''}${pm?' (se vende por metros)':''}`;
+  document.getElementById(prefix+'MetrosWrap').style.display=pm?'block':'none';
+  document.getElementById(prefix+'CantWrap').style.display=pm?'none':'block';
   document.getElementById(prefix+'CantLabel').textContent=isEnt?'Cantidad que ingresó':'Cantidad que salió';
 }
 
-// ENTRADA
-function registrarEntrada(){
-  const id=parseInt(document.getElementById('entId').value);
-  if(!id){showMsg('entErr');return;}
-  const prods=getCatalogos();
-  const idx=prods.findIndex(p=>p.id===id);if(idx===-1)return;
+function movStock(prefix,signo){
+  const id=document.getElementById(prefix+'Id').value;
+  if(!id){showMsg(prefix+'Err');return;}
+  const prods=getProductos();
+  const idx=prods.findIndex(p=>p.id===id);if(idx===-1){showMsg(prefix+'Err');return;}
   const p=prods[idx];
-  const cant=p.pm?parseFloat(document.getElementById('entMetros').value)||0:parseFloat(document.getElementById('entCant').value)||0;
-  if(cant<=0){showMsg('entErr');return;}
-  prods[idx].stock+=cant;
-  saveProds(prods);
-  addHist({tipo:'entrada',pid:id,nombre:p.nombre,cantidad:cant,unidad:p.unidad,obs:document.getElementById('entObs').value,fecha:new Date().toISOString()});
+  const cant=esMetro(p)?parseFloat(document.getElementById(prefix+'Metros').value)||0:parseFloat(document.getElementById(prefix+'Cant').value)||0;
+  if(cant<=0){showMsg(prefix+'Err');return;}
+  const anterior=p.stock||0;
+  if(signo<0&&anterior<cant){alert('Stock insuficiente. Disponible: '+anterior+' '+(p.unidadStock||''));return;}
+  p.stock=anterior+signo*cant;
+  const obs=document.getElementById(prefix+'Obs').value.trim();
+  const mot=prefix==='sal'?(document.getElementById('salMotivo').value||''):'Entrada de mercadería';
+  if(!Array.isArray(p.historial))p.historial=[];
+  p.historial.unshift({fecha:new Date().toISOString(),usuario:vAct,usuarioNom:vNombre,tipo:signo>0?'stock_ingreso':'stock_egreso',anterior:anterior,nuevo:p.stock,motivo:(mot+(obs?' — '+obs:'')).trim()});
+  saveProductos(prods);
+  auditOp(signo>0?'ENTRADA_STOCK':'SALIDA_STOCK',p.nombre+': '+anterior+' → '+p.stock,{prodId:p.id});
   actualizarStats();renderStock();
-  showMsg('entOk');
-  document.getElementById('entBusq').value='';document.getElementById('entId').value='';
-  document.getElementById('entInfo').style.display='none';document.getElementById('entObs').value='';
-  document.getElementById('entMetros').value='';document.getElementById('entCant').value=1;
-  document.getElementById('entMetrosWrap').style.display='none';document.getElementById('entCantWrap').style.display='block';
+  showMsg(prefix+'Ok');
+  document.getElementById(prefix+'Busq').value='';document.getElementById(prefix+'Id').value='';
+  document.getElementById(prefix+'Info').style.display='none';document.getElementById(prefix+'Obs').value='';
+  document.getElementById(prefix+'Metros').value='';document.getElementById(prefix+'Cant').value=1;
+  document.getElementById(prefix+'MetrosWrap').style.display='none';document.getElementById(prefix+'CantWrap').style.display='block';
 }
-
-// SALIDA
-function registrarSalida(){
-  const id=parseInt(document.getElementById('salId').value);
-  if(!id){showMsg('salErr');return;}
-  const prods=getCatalogos();
-  const idx=prods.findIndex(p=>p.id===id);if(idx===-1)return;
-  const p=prods[idx];
-  const cant=p.pm?parseFloat(document.getElementById('salMetros').value)||0:parseFloat(document.getElementById('salCant').value)||0;
-  if(cant<=0){showMsg('salErr');return;}
-  if(prods[idx].stock<cant){alert('Stock insuficiente. Disponible: '+prods[idx].stock+' '+p.unidad);return;}
-  prods[idx].stock-=cant;
-  saveProds(prods);
-  addHist({tipo:'salida',pid:id,nombre:p.nombre,cantidad:cant,unidad:p.unidad,motivo:document.getElementById('salMotivo').value,obs:document.getElementById('salObs').value,fecha:new Date().toISOString()});
-  actualizarStats();renderStock();
-  showMsg('salOk');
-  document.getElementById('salBusq').value='';document.getElementById('salId').value='';
-  document.getElementById('salInfo').style.display='none';document.getElementById('salObs').value='';
-  document.getElementById('salMetros').value='';document.getElementById('salCant').value=1;
-  document.getElementById('salMetrosWrap').style.display='none';document.getElementById('salCantWrap').style.display='block';
-}
+function registrarEntrada(){movStock('ent',1);}
+function registrarSalida(){movStock('sal',-1);}
 
 function showMsg(id){
   const el=document.getElementById(id);el.style.display='block';
   setTimeout(()=>el.style.display='none',3000);
 }
 
-// HISTORIAL
-function addHist(entry){const h=S.g('yunco_hist_inv',[]);h.unshift(entry);S.s('yunco_hist_inv',h);}
-function renderHist(){
-  const q=(document.getElementById('busqHist').value||'').toLowerCase();
-  const tipo=document.getElementById('filtHistTipo').value;
-  let h=S.g('yunco_hist_inv',[]);
-  if(q)h=h.filter(x=>(x.nombre||'').toLowerCase().includes(q));
-  if(tipo)h=h.filter(x=>x.tipo===tipo);
-  const el=document.getElementById('listaHist');
-  if(!h.length){el.innerHTML='<div class="vacio">No hay movimientos registrados.</div>';return;}
-  const icons={entrada:'📥',salida:'📤',venta:'💵'};
-  el.innerHTML=h.slice(0,200).map(x=>{
-    const f=new Date(x.fecha).toLocaleString('es-AR',{day:'2-digit',month:'2-digit',year:'2-digit',hour:'2-digit',minute:'2-digit'});
-    const signo=x.tipo==='entrada'?'+':'-';
-    const cls=x.tipo==='entrada'?'hist-tipo-entrada':'hist-tipo-salida';
-    return`<div class="hist-item">
-<span style="font-size:18px">${icons[x.tipo]||'📦'}</span>
-<div style="flex:1"><div style="font-size:14px;font-weight:600">${x.nombre}</div>
-<div style="font-size:12px;color:var(--muted)">${x.motivo||x.obs||''}</div></div>
-<div style="text-align:right"><div class="${cls}" style="font-family:'Bebas Neue',sans-serif;font-size:18px">${signo}${x.cantidad} ${x.unidad}</div>
-<div style="font-size:11px;color:var(--muted)">${f}</div></div>
-</div>`;}).join('');
+// HISTORIAL (unificado: vive en renderHistorial)
+function renderHist(){renderHistorial();}
+function limpiarHistorial(){
+  solAuth('Limpiar historial',()=>{
+    const prods=getProductos();
+    prods.forEach(p=>{p.historial=[];});
+    saveProductos(prods);
+    auditOp('HISTORIAL_LIMPIADO','Se limpió el historial de movimientos');
+    renderHistorial();
+  });
 }
 
-// ALERTAS
+// ALERTAS (lee yunco_productos)
 function renderAlertas(){
-  const prods=getCatalogos();
-  const cero=prods.filter(p=>p.stock===0);
-  const bajo=prods.filter(p=>p.stock>0&&p.stock<=p.min);
+  const prods=prodsActivos();
+  const cero=prods.filter(p=>(p.stock||0)<=0);
+  const bajo=prods.filter(p=>(p.stock||0)>0&&(p.stock||0)<=(p.stockMinimo||0));
   const el=document.getElementById('listaAlertas');
   if(!cero.length&&!bajo.length){el.innerHTML='<div class="vacio">✅ Todo el stock en niveles normales.</div>';return;}
+  const fila=(p,cls,ico,stk)=>`<div class="alerta-item ${cls}">
+<span style="font-size:20px">${ico}</span>
+<div style="flex:1"><div style="font-weight:700">${p.nombre}</div><div style="font-size:12px;color:var(--muted)">${p.categoria||''} · Stock: ${stk} ${p.unidadStock||''} · Mínimo: ${p.stockMinimo||0}</div></div>
+<button class="btn btn-outline btn-sm" onclick="goTab('entrada')">+ Cargar</button>
+</div>`;
   let html='';
   if(cero.length){
-    html+=`<div style="font-size:12px;font-weight:700;letter-spacing:1px;color:var(--rojo3);margin-bottom:8px;text-transform:uppercase">SIN STOCK (${cero.length})</div>`;
-    html+=cero.map(p=>`<div class="alerta-item alerta-cero">
-<span style="font-size:20px">🚨</span>
-<div style="flex:1"><div style="font-weight:700">${p.nombre}</div><div style="font-size:12px;color:var(--muted)">${p.categoria} · Stock: 0 · Mínimo: ${p.min}</div></div>
-<button class="btn btn-outline btn-sm" onclick="goTab('entrada')">+ Cargar</button>
-</div>`).join('');
+    html+=`<div style="font-size:12px;font-weight:700;letter-spacing:1px;color:var(--rojo3);margin-bottom:8px;text-transform:uppercase">SIN STOCK (${cero.length})</div>`+cero.map(p=>fila(p,'alerta-cero','🚨',0)).join('');
   }
   if(bajo.length){
-    html+=`<div style="font-size:12px;font-weight:700;letter-spacing:1px;color:var(--amarillo3);margin:${cero.length?'16px':0} 0 8px;text-transform:uppercase">STOCK BAJO (${bajo.length})</div>`;
-    html+=bajo.map(p=>`<div class="alerta-item alerta-bajo">
-<span style="font-size:20px">⚠️</span>
-<div style="flex:1"><div style="font-weight:700">${p.nombre}</div><div style="font-size:12px;color:var(--muted)">${p.categoria} · Stock: ${p.stock.toLocaleString()} · Mínimo: ${p.min}</div></div>
-<button class="btn btn-outline btn-sm" onclick="goTab('entrada')">+ Cargar</button>
-</div>`).join('');
+    html+=`<div style="font-size:12px;font-weight:700;letter-spacing:1px;color:var(--amarillo3);margin:${cero.length?'16px':0} 0 8px;text-transform:uppercase">STOCK BAJO (${bajo.length})</div>`+bajo.map(p=>fila(p,'alerta-bajo','⚠️',(p.stock||0).toLocaleString('es-AR'))).join('');
   }
   el.innerHTML=html;
 }
@@ -1175,31 +1149,29 @@ document.addEventListener('click',e=>{
 });
 
 
-// CONSULTA RAPIDA
+// CONSULTA RAPIDA (lee yunco_productos)
 function renderConsulta(){
   const q=(document.getElementById('consultaBusq').value||'').toLowerCase();
   const el=document.getElementById('consultaResultados');
   if(!q){el.innerHTML='<div class="vacio">Escribí para buscar productos.</div>';return;}
-  const prods=getCatalogos().filter(p=>p.nombre.toLowerCase().includes(q)||p.categoria.toLowerCase().includes(q));
+  const dolar=parseFloat(S.g('yunco_config',{}).dolarHoy||0);
+  const prods=prodsActivos().filter(p=>(p.nombre||'').toLowerCase().includes(q)||(p.categoria||'').toLowerCase().includes(q)||(p.codigo||'').toLowerCase().includes(q));
   if(!prods.length){el.innerHTML='<div class="vacio">No se encontraron productos.</div>';return;}
-  el.innerHTML='<div class="tabla-wrap"><table><thead><tr><th>Producto</th><th>Categoría</th><th>Stock</th><th>Unidad</th><th>Precio Venta</th></tr></thead><tbody>'+
+  el.innerHTML='<div class="tabla-wrap"><table><thead><tr><th>Producto</th><th>Categoría</th><th>Stock</th><th>Unidad</th><th>Precio base</th></tr></thead><tbody>'+
   prods.map(p=>{
-    const cls=p.stock===0?'stock-cero':p.stock<=p.min?'stock-bajo':'stock-ok';
-    const estado=p.stock===0?'🚨 SIN STOCK':p.stock<=p.min?'⚠️ STOCK BAJO':'✅ DISPONIBLE';
+    const st=p.stock||0,mn=p.stockMinimo||0;
+    const cls=st<=0?'stock-cero':st<=mn?'stock-bajo':'stock-ok';
+    const estado=st<=0?'🚨 SIN STOCK':st<=mn?'⚠️ STOCK BAJO':'✅ DISPONIBLE';
+    const precio=p.precioBase?fmt(p.dolarizado&&dolar?p.precioBase*dolar:p.precioBase):'-';
     return`<tr>
-<td><strong>${p.nombre}</strong>${p.pm?'<br><span class="pm-tag">por metros</span>':''}</td>
-<td><span class="cat-tag">${p.categoria}</span></td>
-<td><span class="${cls}">${p.stock.toLocaleString('es-AR')} ${p.unidad}</span><br><small style="color:var(--muted);font-size:11px">${estado}</small></td>
-<td style="color:var(--muted)">${p.unidad}</td>
-<td style="color:var(--verde3)">${p.venta?fmt(p.venta):'-'}</td>
+<td><strong>${p.nombre}</strong>${esMetro(p)?'<br><span class="pm-tag">por metros</span>':''}</td>
+<td><span class="cat-tag">${p.categoria||''}</span></td>
+<td><span class="${cls}">${st.toLocaleString('es-AR')} ${p.unidadStock||''}</span><br><small style="color:var(--muted);font-size:11px">${estado}</small></td>
+<td style="color:var(--muted)">${p.unidadStock||''}</td>
+<td style="color:var(--verde3)">${precio}</td>
 </tr>`;}).join('')+
   '</tbody></table></div>';
 }
-
-
-
-
-
 
 const ROLES_INV = YUNCO_PERMISOS ? YUNCO_PERMISOS.INVENTARIO : {
   vendedor: {tabs:['consulta','alertas'],verCostos:false,verPrecioVenta:true,modificar:false},
