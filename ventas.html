@@ -890,6 +890,12 @@ table { min-width: 500px; }
           <input type="number" id="dolarCotiz" placeholder="Ej: 1250.00" step="0.01">
         </div>
       </div>
+      <div style="margin-top:12px;padding-top:12px;border-top:1px solid var(--border-subtle)">
+        <label style="display:flex;align-items:center;gap:8px;cursor:pointer;text-transform:none;letter-spacing:0;font-size:13px;color:var(--text-secondary)">
+          <input type="checkbox" id="ventaInterna" onchange="toggleVentaInterna()" style="width:auto;margin:0">
+          🧾 Venta interna (sin factura) — no entrega comprobante fiscal, solo suma a la caja del día
+        </label>
+      </div>
     </div>
 
 
@@ -1101,6 +1107,7 @@ table { min-width: 500px; }
         <option value="">Todos</option><option value="A">Fact. A</option>
         <option value="B">Fact. B</option><option value="NC">N. Crédito</option>
         <option value="ND">N. Débito</option><option value="PRES">Presupuesto</option>
+        <option value="INTERNO">🧾 Interno (sin factura)</option>
       </select>
       <select id="filtEstado" onchange="renderComp()">
         <option value="">Todos</option><option value="registrar">Registradas</option>
@@ -1305,6 +1312,22 @@ function cancelarAuth(){document.getElementById('authOverlay').classList.remove(
 
 
 
+function toggleVentaInterna(){
+  const activo = document.getElementById('ventaInterna').checked;
+  const tipoSel = document.getElementById('tipoComp');
+  const dolarWrap = document.getElementById('dolarWrap');
+  const ncndPanel = document.getElementById('ncndPanel');
+  if(tipoSel){ tipoSel.disabled = activo; tipoSel.style.opacity = activo ? '.5' : '1'; }
+  if(activo){
+    if(dolarWrap) dolarWrap.style.display='none';
+    if(ncndPanel) ncndPanel.style.display='none';
+    limpiarNcNd();
+  } else {
+    onTipoChange();
+  }
+  updNro();
+}
+
 function onTipoChange(){
   updNro();
   const t = document.getElementById('tipoComp').value;
@@ -1445,7 +1468,14 @@ function toggleMotivoOtro(){
   const val = document.getElementById('ncndMotivo').value;
   document.getElementById('motivoOtroWrap').style.display = val==='otro'?'block':'none';
 }
-function updNro(){const t=document.getElementById('tipoComp')?.value||'B';const n=S.g('yunco_nums',{B:1228,A:0,OV:0,NC:0,ND:0,PRES:0});if(document.getElementById('nroComp'))document.getElementById('nroComp').value=EMP.pv+'-'+String((n[t]||0)+1).padStart(8,'0');}
+function updNro(){
+  const esInterna = document.getElementById('ventaInterna')?.checked;
+  if(esInterna){
+    const n=S.g('yunco_nums',{INTERNO:0});
+    if(document.getElementById('nroComp'))document.getElementById('nroComp').value='INT-'+String((n.INTERNO||0)+1).padStart(6,'0');
+    return;
+  }
+  const t=document.getElementById('tipoComp')?.value||'B';const n=S.g('yunco_nums',{B:1228,A:0,OV:0,NC:0,ND:0,PRES:0});if(document.getElementById('nroComp'))document.getElementById('nroComp').value=EMP.pv+'-'+String((n[t]||0)+1).padStart(8,'0');}
 function updNroPres(){const n=S.g('yunco_nums',{B:1228,A:0,OV:0,NC:0,ND:0,PRES:0});if(document.getElementById('nroPres'))document.getElementById('nroPres').value='PRES-'+String((n.PRES||0)+1).padStart(6,'0');}
 
 
@@ -1654,12 +1684,22 @@ function togglePago(){
 
 function getVentaData(){
   const items=getItemsFrom('itemsBody');
-  const tipo=document.getElementById('tipoComp').value;
-  const nums=S.g('yunco_nums',{B:1228,A:0,OV:0,NC:0,ND:0,PRES:0});
-  const nro=(nums[tipo]||0)+1,nroStr=EMP.pv+'-'+String(nro).padStart(8,'0');
+  const esInterna = document.getElementById('ventaInterna')?.checked;
+  let tipo, nroStr;
+  if(esInterna){
+    tipo = 'INTERNO';
+    const nums=S.g('yunco_nums',{INTERNO:0});
+    const nro=(nums.INTERNO||0)+1;
+    nroStr = 'INT-'+String(nro).padStart(6,'0');
+  } else {
+    tipo=document.getElementById('tipoComp').value;
+    const nums=S.g('yunco_nums',{B:1228,A:0,OV:0,NC:0,ND:0,PRES:0});
+    const nro=(nums[tipo]||0)+1;
+    nroStr=EMP.pv+'-'+String(nro).padStart(8,'0');
+  }
   let neto=0,ivaT=0;
   items.forEach(it=>{const sub=it.cant*it.precio,pct=parseFloat(it.iva)||21;neto+=sub/(1+pct/100);ivaT+=sub-sub/(1+pct/100);});
-  return{id:Date.now(),nro:nroStr,tipo,
+  return{id:Date.now(),nro:nroStr,tipo,esInterna:!!esInterna,
     cli:{cuit:document.getElementById('cliCuit').value||'11-11111111-1',nom:document.getElementById('cliNombre').value||'Consumidor Final',iva:document.getElementById('cliIva').value,dom:document.getElementById('cliDom').value},
     items,pago:document.getElementById('medioPago').value,pagoExtra:document.getElementById('pagoExtraVal').value||'',
     obs:document.getElementById('obsVenta').value,dolar:document.getElementById('dolarCotiz').value,
@@ -1785,8 +1825,8 @@ function abrirVentanaImpresion(html, titulo){
 }
 
 function buildFacturaHTML(v,esPres){
-  const tLabel={B:'FACTURA',A:'FACTURA',NC:'NOTA DE CRÉDITO',ND:'NOTA DE DÉBITO',PRES:'PRESUPUESTO',OV:'ORDEN DE VENTA'}[v.tipo]||'COMPROBANTE';
-  const letra=v.tipo==='NC'?'C':v.tipo==='ND'?'D':v.tipo==='PRES'?'P':v.tipo==='OV'?'OV':v.tipo;
+  const tLabel={B:'FACTURA',A:'FACTURA',NC:'NOTA DE CRÉDITO',ND:'NOTA DE DÉBITO',PRES:'PRESUPUESTO',OV:'ORDEN DE VENTA',INTERNO:'COMPROBANTE INTERNO'}[v.tipo]||'COMPROBANTE';
+  const letra=v.tipo==='NC'?'C':v.tipo==='ND'?'D':v.tipo==='PRES'?'P':v.tipo==='OV'?'OV':v.tipo==='INTERNO'?'X':v.tipo;
   const fecha=new Date(v.fecha).toLocaleDateString('es-AR');
   const rows=(v.items||[]).map(it=>{
     const tieneBonif = it.bonif && parseFloat(it.bonif) > 0;
@@ -1804,8 +1844,9 @@ function buildFacturaHTML(v,esPres){
   }).join('');
   const dolarLine=v.dolar&&v.tipo==='A'?`<div class="fp-dolar">* Esta factura fue realizada con el dólar a cotización ${fmt(v.dolar)}</div>`:'';
   const vtoLine=esPres&&v.fechaVto?`<strong>Válido hasta: ${new Date(v.fechaVto).toLocaleDateString('es-AR')} (${v.vig} días)</strong>`:`Fecha Vto.: ${fecha}`;
-  return `${esPres?'<div class="presup-banner">⚠️ PRESUPUESTO — NO VÁLIDO COMO COMPROBANTE FISCAL</div>':''}
-<div class="orig">${esPres?'PRESUPUESTO':'O R I G I N A L'}</div>
+  const esInterno = v.tipo==='INTERNO';
+  return `${esPres?'<div class="presup-banner">⚠️ PRESUPUESTO — NO VÁLIDO COMO COMPROBANTE FISCAL</div>':''}${esInterno?'<div class="presup-banner" style="border-color:#c0392b;color:#c0392b">🧾 COMPROBANTE INTERNO — NO VÁLIDO COMO FACTURA</div>':''}
+<div class="orig">${esPres?'PRESUPUESTO':esInterno?'COMPROBANTE INTERNO':'O R I G I N A L'}</div>
 <div class="head">
   <div class="logo-cell"><div class="logo">Yunco</div></div>
   <div class="emp">Razón Social: ${EMP.nombre}<br>Domicilio: ${EMP.dom} - ${EMP.ciudad}<br>Condición frente al IVA: ${EMP.iva}</div>
@@ -1851,7 +1892,7 @@ function buildFacturaHTML(v,esPres){
   <span>correo: ${EMP.mail}</span>
   <span>WhatsApp: ${EMP.wa}</span>
 </div>
-<div class="pie">${esPres?'Presupuesto sin valor fiscal — '+EMP.nombre:v.modo==='registrar'?'Comprobante Autorizado — AFIP — '+EMP.nombre:'⚠️ COMPROBANTE NO OFICIAL — USO INTERNO'}</div>`;
+<div class="pie">${esPres?'Presupuesto sin valor fiscal — '+EMP.nombre:esInterno?'⚠️ COMPROBANTE INTERNO — NO VÁLIDO COMO FACTURA — USO EXCLUSIVO INTERNO — '+EMP.nombre:v.modo==='registrar'?'Comprobante Autorizado — AFIP — '+EMP.nombre:'⚠️ COMPROBANTE NO OFICIAL — USO INTERNO'}</div>`;
 }
 
 
@@ -2014,19 +2055,27 @@ document.addEventListener('click',e=>{
 });
 
 
+// ── STOCK UNIFICADO: lee siempre yunco_productos ─────────────
+function stockProductos(){
+  let arr=[];
+  try{arr=JSON.parse(localStorage.getItem('yunco_productos')||'[]');}catch(e){arr=[];}
+  return arr.filter(p=>p.activo!==false).map(p=>({
+    id:p.id,nombre:p.nombre||'',categoria:p.categoria||'',
+    stock:parseFloat(p.stock||0),min:parseFloat(p.stockMinimo||0),
+    unidad:p.unidadStock||'unidad',venta:parseFloat(p.precioBase||0),dolarizado:!!p.dolarizado
+  }));
+}
+function precioListaProd(p){
+  if(!p.dolarizado)return p.venta;
+  const d=parseFloat((S.g('yunco_config',{})||{}).dolarHoy||0);
+  return d?p.venta*d:0;
+}
+
 // CONSULTA STOCK
 
 function renderConsulta(){
   const q = (document.getElementById('consultaBusq')?.value||'').toLowerCase().trim();
-  let prods = [];
-  try{
-    const nuevos = JSON.parse(localStorage.getItem('yunco_productos')||'null');
-    if(nuevos && nuevos.length > 0 && nuevos[0].formas !== undefined){
-      prods = nuevos.filter(p => p.activo !== false);
-    } else {
-      prods = JSON.parse(localStorage.getItem('yunco_inv')||'[]');
-    }
-  }catch{ prods=[]; }
+  const prods = stockProductos();
   const filtrados = q ? prods.filter(p =>
     (p.nombre||'').toLowerCase().includes(q) ||
     (p.categoria||'').toLowerCase().includes(q)
@@ -2053,7 +2102,7 @@ function renderConsulta(){
       '<td><span class="cat-tag">'+p.categoria+'</span></td>'+
       '<td>'+fmtStock(p)+'</td>'+
       '<td style="color:var(--text-muted)">'+p.unidad+'</td>'+
-      '<td>'+(parseFloat(p.venta||0)>0?fmt(p.venta):'<span style="color:var(--text-muted)">Sin precio</span>')+'</td>'+
+      '<td>'+(precioListaProd(p)>0?fmt(precioListaProd(p)):'<span style="color:var(--text-muted)">Sin precio</span>')+'</td>'+
       '</tr>'
     ).join('')+
     '</tbody></table></div>';
@@ -2063,8 +2112,7 @@ function renderConsultaStock(){
   const q=(document.getElementById('consultaStockBusq').value||'').toLowerCase();
   const el=document.getElementById('consultaStockRes');
   if(!q){el.innerHTML='<div class="vacio"><div class="vacio-icon">🔍</div><p>Escribí para buscar productos.</p></div>';return;}
-  let prods=[];
-  try{prods=JSON.parse(localStorage.getItem('yunco_inv')||'[]');}catch{prods=[];}
+  const prods=stockProductos();
   const matches=prods.filter(p=>p.nombre.toLowerCase().includes(q)||p.categoria.toLowerCase().includes(q));
   if(!matches.length){el.innerHTML='<div class="vacio"><div class="vacio-icon">📭</div><p>No se encontraron productos.</p></div>';return;}
   el.innerHTML='<div class="tabla-wrap"><table><thead><tr><th>Producto</th><th>Categoría</th><th>Stock</th><th>Unidad</th><th>Precio Venta</th><th>Estado</th></tr></thead><tbody>'+
@@ -2073,11 +2121,11 @@ function renderConsultaStock(){
     const estado=p.stock===0?'🚨 SIN STOCK':p.stock<=p.min?'⚠️ STOCK BAJO':'✅ DISPONIBLE';
     const estadoCls=p.stock===0?'badge-nd':p.stock<=p.min?'badge-nc':'badge-a';
     return`<tr>
-<td><strong>${p.nombre}</strong>${p.pm?'&nbsp;<span style="font-size:10px;background:rgba(26,122,60,.3);color:var(--verde3);padding:2px 7px;border-radius:5px;font-weight:700">por metros</span>':''}</td>
+<td><strong>${p.nombre}</strong></td>
 <td><span class="badge badge-b">${p.categoria}</span></td>
 <td style="font-weight:700;${cls}">${p.stock.toLocaleString('es-AR')}</td>
 <td style="color:#8bbadd">${p.unidad}</td>
-<td style="color:var(--verde3)">${p.venta?'$'+parseFloat(p.venta).toLocaleString('es-AR'):'-'}</td>
+<td style="color:var(--verde3)">${precioListaProd(p)?'$'+precioListaProd(p).toLocaleString('es-AR'):'-'}</td>
 <td><span class="badge ${estadoCls}">${estado}</span></td>
 </tr>`;}).join('')+
   '</tbody></table></div>';
@@ -2300,9 +2348,10 @@ function procesar(modo){
   }
   const items=getItemsFrom('itemsBody');
   if(!items.length){alert('Agregá al menos un producto.');return;}
-  // Validar NC/ND tienen referencia obligatoria
+  const esVentaInterna = document.getElementById('ventaInterna')?.checked;
+  // Validar NC/ND tienen referencia obligatoria (no aplica a venta interna)
   const tipoActual = document.getElementById('tipoComp').value;
-  if(tipoActual==='NC'||tipoActual==='ND'){
+  if(!esVentaInterna && (tipoActual==='NC'||tipoActual==='ND')){
     const refId = document.getElementById('ncndFacturaRefId')?.value;
     const motivo = document.getElementById('ncndMotivo')?.value;
     const motivoOtro = document.getElementById('ncndMotivoOtro')?.value;
@@ -2319,27 +2368,33 @@ function procesar(modo){
       return;
     }
   }
-  // VALIDACION STOCK INSUFICIENTE
-  let prods=[];
-  try{prods=JSON.parse(localStorage.getItem('yunco_inv')||'[]');}catch{}
-  const sinStock=[];
-  items.forEach(it=>{
-    const cod=parseInt(it.cod);
-    if(!cod)return;
-    const p=prods.find(x=>x.id===cod);
-    if(!p)return;
-    if(p.stock<parseFloat(it.cant)){
-      sinStock.push(p.nombre+' (disponible: '+p.stock.toLocaleString('es-AR')+' '+p.unidad+', pedido: '+it.cant+')');
+  // VALIDACION STOCK (yunco_productos) — no aplica a NC/ND
+  if(tipoActual!=='NC'&&tipoActual!=='ND'){
+    let prodsRaw=[];
+    try{prodsRaw=JSON.parse(localStorage.getItem('yunco_productos')||'[]');}catch(e){}
+    const sinStock=[];
+    items.forEach(it=>{
+      if(!it.prodId)return;
+      const p=prodsRaw.find(x=>x.id===it.prodId||String(x.idLegacy)===String(it.prodId));
+      if(!p)return;
+      const pedido=(parseFloat(it.cant)||0)*(parseFloat(it.factorStock)||1);
+      const disp=parseFloat(p.stock||0);
+      if(disp<pedido){
+        sinStock.push(p.nombre+' (disponible: '+disp.toLocaleString('es-AR')+' '+(p.unidadStock||'')+', pedido: '+pedido.toLocaleString('es-AR')+')');
+      }
+    });
+    if(sinStock.length){
+      if(vRol==='vendedor'){
+        alert('⚠️ Stock insuficiente:\n\n'+sinStock.join('\n')+'\n\nCorregí las cantidades o pedile a un gerente que cargue stock.');
+        return;
+      }
+      if(!confirm('⚠️ Stock insuficiente:\n\n'+sinStock.join('\n')+'\n\n¿Querés facturar igual? (el stock quedará en 0)'))return;
     }
-  });
-  if(sinStock.length){
-    alert('⚠️ Stock insuficiente para los siguientes productos:\n\n'+sinStock.join('\n')+'\n\nCorregí las cantidades antes de continuar.');
-    return;
   }
   const data=getVentaData();
-  // Agregar referencia NC/ND si corresponde
+  // Agregar referencia NC/ND si corresponde (no aplica a venta interna)
   const tipoV = document.getElementById('tipoComp').value;
-  if(tipoV==='NC'||tipoV==='ND'){
+  if(!esVentaInterna && (tipoV==='NC'||tipoV==='ND')){
     const refId = document.getElementById('ncndFacturaRefId')?.value;
     const refNro = document.getElementById('ncndFacturaRefNro')?.value;
     const motivo = document.getElementById('ncndMotivo')?.value;
@@ -2396,33 +2451,20 @@ function procesar(modo){
   if(modo==='registrar'){
     const nums=S.g('yunco_nums',{B:1228,A:0,OV:0,NC:0,ND:0,PRES:0});
     nums[data.tipo]=(nums[data.tipo]||0)+1;S.s('yunco_nums',nums);
-    // DESCONTAR STOCK
-    try{
-      let prods=JSON.parse(localStorage.getItem('yunco_inv')||'[]');
-      data.items.forEach(it=>{
-        const cod=parseInt(it.cod);
-        if(!cod)return;
-        const idx=prods.findIndex(p=>p.id===cod);
-        if(idx===-1)return;
-        const cant=parseFloat(it.cant)||0;
-        prods[idx].stock=Math.max(0,prods[idx].stock-cant);
-      });
-      localStorage.setItem('yunco_inv',JSON.stringify(prods));
-    }catch(e){console.error('Error descontando stock:',e);}
     // Mostrar modal de confirmación con opción de impresión
     mostrarConfirmacionVenta(data.nro, data.tipo, function(){
       const html = buildFacturaHTML(data, false);
       abrirVentanaImpresion(html, (data.tipo==='OV'?'Orden de Venta ':'Comprobante ') + data.nro);
     });
-    resetVenta();
+    resetVenta(data);
     return;
   }
   // Fallback si no hay impresión
   mostrarConfirmacionVenta(data.nro, data.tipo, null);
-  resetVenta();
+  resetVenta(data);
 }
 
-function resetVenta(){
+function resetVenta(data){
   limpiarNcNd();
   const panel=document.getElementById('ncndPanel');
   if(panel) panel.style.display='none';
@@ -2430,10 +2472,12 @@ function resetVenta(){
   ['cliCuit','cliNombre','cliDom','obsVenta','pagoExtraVal','dolarCotiz','cliBusq'].forEach(f=>document.getElementById(f).value='');
   document.getElementById('cliIva').value='Consumidor Final';
   document.getElementById('medioPago').value='efectivo';document.getElementById('pagoExtraWrap').style.display='none';
-  document.getElementById('tipoComp').value='B';document.getElementById('dolarWrap').style.display='none';
+  document.getElementById('tipoComp').value='B';document.getElementById('tipoComp').disabled=false;document.getElementById('tipoComp').style.opacity='1';document.getElementById('dolarWrap').style.display='none';
+  const chkInterna = document.getElementById('ventaInterna');
+  if(chkInterna) chkInterna.checked = false;
   // Show post-op modal
-  const _tipoLabel = {A:'Factura A',B:'Factura B',OV:'Orden de Venta',NC:'Nota de Crédito',ND:'Nota de Débito'};
-  mostrarPostOp((_tipoLabel[data.tipo]||data.tipo) + ' <strong>' + data.nro + '</strong> generada correctamente.', data.id);
+  const _tipoLabel = {A:'Factura A',B:'Factura B',OV:'Orden de Venta',NC:'Nota de Crédito',ND:'Nota de Débito',INTERNO:'Venta Interna (sin factura)'};
+  if(data) mostrarPostOp((_tipoLabel[data.tipo]||data.tipo) + ' <strong>' + data.nro + '</strong> generada correctamente.', data.id);
   updNro();recalc();addItem('itemsBody','recalc');
 }
 
@@ -2500,14 +2544,14 @@ function renderComp(){
   const pi={efectivo:'💵',transferencia:'🏦',qr:'📱',tarjeta:'💳',cheque:'📄',cuenta_corriente:'📒'};
   const vends=S.g('yunco_vend',{});
   tbody.innerHTML=comp.map(c=>{
-    const tb={A:'badge-a',B:'badge-b',NC:'badge-nc',ND:'badge-nd',PRES:'badge-pres'}[c.tipo]||'';
+    const tb={A:'badge-a',B:'badge-b',NC:'badge-nc',ND:'badge-nd',PRES:'badge-pres',INTERNO:'badge-nd'}[c.tipo]||'';
     const eb=c.modo==='registrar'?'badge-reg':c.modo==='presupuesto'?'badge-pres':'badge-grab';
     const eL=c.modo==='registrar'?'Registrada':c.modo==='presupuesto'?'Presupuesto':'Grabada';
     const vN=vends[c.vend]?.nombre||(c.vend==='admin'?'Admin':c.vend==='gerente'?'Gerente':'V'+c.vend);
     const f=new Date(c.fecha).toLocaleDateString('es-AR');
     return`<tr>
 <td style="font-family:'Bebas Neue',sans-serif;font-size:12px">${c.nro}</td>
-<td><span class="badge ${tb}">${c.tipo==='NC'?'N.Créd':c.tipo==='ND'?'N.Déb':c.tipo==='PRES'?'Presup':'Fact.'+c.tipo}</span></td>
+<td><span class="badge ${tb}">${c.tipo==='NC'?'N.Créd':c.tipo==='ND'?'N.Déb':c.tipo==='PRES'?'Presup':c.tipo==='INTERNO'?'🧾 Interno':'Fact.'+c.tipo}</span></td>
 <td>${f}</td><td>${c.cli?.nom||'-'}</td>
 <td>${c.pago?pi[c.pago]||'':''} ${c.pago?pagoLbl(c.pago):'-'}</td>
 <td style="font-weight:700">${fmt(c.total)}</td>
@@ -2723,11 +2767,11 @@ function abrirCobroCte(el){
 
 
 function exportarStockExcel(){
-  const prods = JSON.parse(localStorage.getItem('yunco_inv')||'[]');
+  const prods = stockProductos();
   const rows = prods.map(p=>({
     Producto:p.nombre, Categoria:p.categoria,
-    Stock:parseFloat(p.stock||0), Minimo:parseFloat(p.min||0),
-    Unidad:p.unidad, PrecioVenta:parseFloat(p.venta||0)
+    Stock:p.stock, Minimo:p.min,
+    Unidad:p.unidad, PrecioBase:p.venta
   }));
   const wb = typeof XLSX !== 'undefined' ? XLSX.utils.book_new() : null;
   if(!wb){ alert('Exportación no disponible.'); return; }
@@ -2736,13 +2780,13 @@ function exportarStockExcel(){
 }
 
 function imprimirStock(){
-  const prods = JSON.parse(localStorage.getItem('yunco_inv')||'[]');
+  const prods = stockProductos();
   const busq = (document.getElementById('consultaBusq')?.value||'').toLowerCase();
   const filtrados = busq ? prods.filter(p=>(p.nombre||'').toLowerCase().includes(busq)||(p.categoria||'').toLowerCase().includes(busq)) : prods;
   const rows = filtrados.map(p=>{
     const s=parseFloat(p.stock||0),m=parseFloat(p.min||0);
     const estado=s<=0?'SIN STOCK':s<=m?'STOCK BAJO':'OK';
-    return '<tr><td>'+p.nombre+'</td><td>'+p.categoria+'</td><td style="text-align:right;font-weight:700">'+s+'</td><td style="text-align:right">'+m+'</td><td>'+p.unidad+'</td><td style="text-align:right">'+(p.venta>0?'$'+parseFloat(p.venta).toLocaleString('es-AR',{minimumFractionDigits:2}):'—')+'</td><td>'+estado+'</td></tr>';
+    return '<tr><td>'+p.nombre+'</td><td>'+p.categoria+'</td><td style="text-align:right;font-weight:700">'+s+'</td><td style="text-align:right">'+m+'</td><td>'+p.unidad+'</td><td style="text-align:right">'+(precioListaProd(p)>0?'$'+precioListaProd(p).toLocaleString('es-AR',{minimumFractionDigits:2}):'—')+'</td><td>'+estado+'</td></tr>';
   }).join('');
   const w = window.open('','_blank');
   w.document.write('<!DOCTYPE html><html><head><meta charset="UTF-8"><title>Stock YUNCO</title><style>*{font-family:Arial,sans-serif;font-size:11px;}h1{font-size:16px;margin-bottom:4px;}p{color:#555;margin-bottom:12px;}table{width:100%;border-collapse:collapse;}th{background:#1a3a5c;color:#fff;padding:6px 8px;text-align:left;}td{padding:5px 8px;border-bottom:1px solid #eee;}tr:nth-child(even) td{background:#f5f5f5;}@media print{@page{size:A4 landscape;margin:10mm;}}</style></head><body>');
