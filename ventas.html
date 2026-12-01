@@ -1777,7 +1777,77 @@ function closePrint(){
   if(el) el.style.display = 'none';
 }
 
+// ── PDF del comprobante (generar y compartir) ──
+let _pdfBlob = null, _pdfName = '';
+function _cargarH2P(){
+  return new Promise(function(res, rej){
+    if(window.html2pdf) return res();
+    const sc = document.createElement('script');
+    sc.src = window.YUNCO_H2P_URL || 'https://cdn.jsdelivr.net/npm/html2pdf.js@0.10.1/dist/html2pdf.bundle.min.js';
+    sc.onload = function(){ res(); };
+    sc.onerror = function(){ rej(new Error('No se pudo cargar el generador de PDF. Revisá la conexión a internet.')); };
+    document.head.appendChild(sc);
+  });
+}
+async function compartirPDF(){
+  const el = document.querySelector('#printOverlay .print-page');
+  if(!el) return;
+  const nombre = ((window._printTitulo||'Comprobante').replace(/[^\w\-\. ]+/g,'').trim().replace(/\s+/g,'-') || 'Comprobante') + '.pdf';
+  const botones = document.querySelectorAll('.btn-pdf');
+  const setTxt = function(t){ botones.forEach(function(b){ b.textContent = t; }); };
+  const BTN = '📄 Compartir PDF';
+  try{
+    if(!_pdfBlob || _pdfName !== nombre){
+      setTxt('Generando PDF...');
+      await _cargarH2P();
+      const wrap = document.createElement('div');
+      wrap.id = 'printOverlay';
+      wrap.style.cssText = 'position:fixed;left:-10000px;top:0;width:794px;background:#fff;z-index:-1;';
+      const clon = el.cloneNode(true);
+      clon.style.cssText = 'width:794px;height:1120px;min-height:0;margin:0;padding:30px;background:#fff;display:flex;flex-direction:column;overflow:hidden;';
+      wrap.appendChild(clon);
+      const viejo = document.getElementById('printOverlay');
+      viejo.removeAttribute('id');
+      document.body.appendChild(wrap);
+      try{
+        _pdfBlob = await html2pdf().set({
+          margin: 0,
+          image: {type:'jpeg', quality:0.98},
+          html2canvas: {scale:2, useCORS:true, scrollX:0, scrollY:0, windowWidth:794, width:794, backgroundColor:'#ffffff'},
+          jsPDF: {unit:'mm', format:'a4', orientation:'portrait'},
+          pagebreak: {mode:['avoid-all']}
+        }).from(clon).outputPdf('blob');
+      } finally {
+        wrap.remove();
+        viejo.id = 'printOverlay';
+      }
+      _pdfName = nombre;
+    }
+    const file = new File([_pdfBlob], nombre, {type:'application/pdf'});
+    if(navigator.canShare && navigator.canShare({files:[file]})){
+      try{
+        await navigator.share({files:[file], title:nombre});
+        setTxt(BTN);
+      }catch(e){
+        if(e && e.name === 'AbortError'){ setTxt(BTN); }
+        else { setTxt('✅ PDF listo — tocá para enviar'); }
+      }
+      return;
+    }
+    const url = URL.createObjectURL(_pdfBlob);
+    const a = document.createElement('a');
+    a.href = url; a.download = nombre;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(function(){ URL.revokeObjectURL(url); }, 30000);
+    setTxt(BTN);
+  }catch(e){
+    setTxt(BTN);
+    alert('No se pudo generar el PDF: ' + (e && e.message ? e.message : e));
+  }
+}
+
 function abrirVentanaImpresion(html, titulo){
+  _pdfBlob = null; window._printTitulo = titulo;
   let printDiv = document.getElementById('printOverlay');
   if(!printDiv){
     printDiv = document.createElement('div');
@@ -1789,10 +1859,11 @@ function abrirVentanaImpresion(html, titulo){
     *{box-sizing:border-box;margin:0;padding:0;}
     body{font-family:Arial,sans-serif;background:#f0f0f0;}
     .print-page{background:#fff;width:210mm;min-height:267mm;margin:0 auto;padding:8mm;display:flex;flex-direction:column;}
-    .print-page,.print-page div,.print-page span,.print-page table,.print-page th,.print-page td,.print-page small,.print-page strong,.print-page b{color:#000;}
-    .print-page .logo{color:#c0392b;}
-    .print-page .pie{color:#555;}
-    .print-page th{background:#eee;}
+    .print-page.print-page.print-page, .print-page.print-page.print-page *{color:#000;}
+    .print-page.print-page.print-page .logo{color:#c0392b;}
+    .print-page.print-page.print-page .pie{color:#555;}
+    .print-page.print-page.print-page th{background:#eee;}
+    .print-page.print-page.print-page .fp-dolar{font-size:8px;margin-top:3px;color:#555;}
     .orig{text-align:center;font-weight:700;font-size:11px;letter-spacing:2px;margin-bottom:4mm;border-bottom:2px solid #000;padding-bottom:3mm;}
     .head{display:flex;border:2px solid #000;}
     .logo-cell{padding:6px 10px;border-right:2px solid #000;display:flex;align-items:center;min-width:100px;}
@@ -1832,13 +1903,15 @@ function abrirVentanaImpresion(html, titulo){
   printDiv.innerHTML =
     '<div class="no-print" style="background:#1a3a5c;padding:max(10px,env(safe-area-inset-top)) 16px 10px;padding-top:60px;display:flex;gap:10px;align-items:center;justify-content:flex-end;position:sticky;top:0;z-index:10">' +
     '<span style="color:#a8d4f5;font-size:13px;font-weight:600;flex:1">' + titulo + '</span>' +
-    '<button onclick="window.print()" style="padding:9px 18px;background:#22c55e;color:#fff;border:none;border-radius:8px;font-size:13px;font-weight:700;cursor:pointer">🖨 Imprimir / PDF</button>' +
+    '<button class="btn-pdf" onclick="compartirPDF()" style="padding:9px 18px;background:#2563eb;color:#fff;border:none;border-radius:8px;font-size:13px;font-weight:700;cursor:pointer">📄 Compartir PDF</button>' +
+    '<button onclick="window.print()" style="padding:9px 18px;background:#22c55e;color:#fff;border:none;border-radius:8px;font-size:13px;font-weight:700;cursor:pointer">🖨 Imprimir</button>' +
     '<button onclick="closePrint()" style="padding:9px 18px;background:#ef4444;color:#fff;border:none;border-radius:8px;font-size:13px;font-weight:700;cursor:pointer" title="Cerrar vista previa">✕ Cerrar</button>' +
     '</div>' +
     '<style>' + CSS + '</style>' +
     '<div class="print-page">' + html + '</div>' +
     '<div class="no-print" style="position:fixed;left:0;right:0;bottom:0;z-index:100000;display:flex;gap:12px;padding:12px 16px calc(12px + env(safe-area-inset-bottom));background:rgba(26,58,92,.96)">' +
-    '<button onclick="window.print()" style="flex:1;min-height:52px;background:#22c55e;color:#fff;border:none;border-radius:10px;font-size:16px;font-weight:700">🖨 Imprimir / PDF</button>' +
+    '<button class="btn-pdf" onclick="compartirPDF()" style="flex:2;min-height:52px;background:#2563eb;color:#fff;border:none;border-radius:10px;font-size:16px;font-weight:700">📄 Compartir PDF</button>' +
+    '<button onclick="window.print()" style="flex:1;min-height:52px;background:#22c55e;color:#fff;border:none;border-radius:10px;font-size:16px;font-weight:700">🖨 Imprimir</button>' +
     '<button onclick="closePrint()" style="flex:1;min-height:52px;background:#ef4444;color:#fff;border:none;border-radius:10px;font-size:16px;font-weight:700">✕ Cerrar</button>' +
     '</div>';
 
