@@ -409,7 +409,8 @@ const fmtFull=n=>'$'+parseFloat(n||0).toLocaleString('es-AR',{minimumFractionDig
 
 
 // ── CONTROL DE CAJA ──────────────────────────────────────────
-function getFechaHoy(){ return new Date().toISOString().split('T')[0]; }
+function fechaLocalISO(d){ d=d||new Date(); const p=n=>String(n).padStart(2,'0'); return d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate()); }
+function getFechaHoy(){ return fechaLocalISO(new Date()); }
 
 function getCajaEstado(){
   const hoy = getFechaHoy();
@@ -596,7 +597,7 @@ function getVentasHoy(fecha){
   const hoy = fecha || getFechaHoy();
   return S.g('yunco_comp',[]).filter(v=>{
     if(!v.fecha)return false;
-    return v.fecha.startsWith(hoy)&&v.modo==='registrar';
+    return fechaLocalISO(new Date(v.fecha))===hoy&&v.modo==='registrar';
   });
 }
 
@@ -980,7 +981,7 @@ function auditCajaOp(accion, detalle){
 
 function generarBackup(){
   const fecha = new Date().toISOString();
-  const fechaTag = fecha.split('T')[0];
+  const fechaTag = getFechaHoy();
 
   // Recolectar todas las claves de caja del historial
   const histCajas = S.g('yunco_hist_cajas',[]);
@@ -991,7 +992,7 @@ function generarBackup(){
     if(data) cajaKeys[key] = data;
   });
   // También agregar caja de hoy
-  const hoy = new Date().toISOString().split('T')[0];
+  const hoy = getFechaHoy();
   const cajaHoy = S.g('yunco_caja_' + hoy, null);
   if(cajaHoy) cajaKeys['yunco_caja_' + hoy] = cajaHoy;
 
