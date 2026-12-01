@@ -1789,6 +1789,10 @@ function abrirVentanaImpresion(html, titulo){
     *{box-sizing:border-box;margin:0;padding:0;}
     body{font-family:Arial,sans-serif;background:#f0f0f0;}
     .print-page{background:#fff;width:210mm;min-height:267mm;margin:0 auto;padding:8mm;display:flex;flex-direction:column;}
+    .print-page,.print-page div,.print-page span,.print-page table,.print-page th,.print-page td,.print-page small,.print-page strong,.print-page b{color:#000;}
+    .print-page .logo{color:#c0392b;}
+    .print-page .pie{color:#555;}
+    .print-page th{background:#eee;}
     .orig{text-align:center;font-weight:700;font-size:11px;letter-spacing:2px;margin-bottom:4mm;border-bottom:2px solid #000;padding-bottom:3mm;}
     .head{display:flex;border:2px solid #000;}
     .logo-cell{padding:6px 10px;border-right:2px solid #000;display:flex;align-items:center;min-width:100px;}
@@ -1815,7 +1819,9 @@ function abrirVentanaImpresion(html, titulo){
     .pie{text-align:center;font-size:8px;margin-top:2mm;color:#555;}
     .presup-banner{background:#f5f5f5;border:2px dashed #999;padding:4px 10px;text-align:center;font-size:10px;font-weight:700;margin-bottom:3mm;}
     @media print{
-      body{background:#fff;}
+      body{background:#fff!important;}
+      body > *:not(#printOverlay){display:none!important;}
+      #printOverlay{position:static!important;inset:auto!important;background:#fff!important;overflow:visible!important;height:auto!important;}
       .no-print{display:none!important;}
       .print-page{margin:0;padding:6mm;width:100%;min-height:auto;box-shadow:none;}
       @page{size:A4;margin:6mm;}
