@@ -1530,10 +1530,20 @@ function buscarCliente(){
   const cl=todos.filter(c=>(c.nom||'').toLowerCase().includes(q)||(c.cuit||'').includes(q));
   if(!cl.length){res.style.display='none';return;}
   res.innerHTML=cl.map(c=>`<div onclick="selCli(${todos.indexOf(c)})" style="padding:10px 14px;cursor:pointer;border-bottom:1px solid rgba(255,255,255,.07);display:flex;justify-content:space-between;align-items:center">
-<div><div style="font-size:13px;font-weight:600;color:#e8eef5">${c.nom}</div><div style="font-size:11px;color:#8ba5be">${c.cuit||'S/CUIT'} · ${c.iva||'CF'}</div></div>
+<div><div style="font-size:13px;font-weight:600;color:#e8eef5">${c.nom}</div><div style="font-size:11px;color:#8ba5be">${c.cuit||'S/CUIT'} · ${ivaDeCliente(c)}</div></div>
 ${(c.domicilio||c.dom)?'<div style="font-size:11px;color:#8ba5be">'+(c.domicilio||c.dom)+'</div>':''}
 </div>`).join('');
   res.style.display='block';
+}
+function inferirIva(cuit){
+  const d=String(cuit||'').replace(/\D/g,'');
+  const pre=d.slice(0,2);
+  return (pre==='30'||pre==='33'||pre==='34') ? 'Responsable Inscripto' : 'Consumidor Final';
+}
+function ivaDeCliente(c){
+  const v=(c&&c.iva)||'';
+  const validos=['Consumidor Final','Responsable Inscripto','Monotributista','Exento'];
+  return validos.includes(v) ? v : inferirIva(c&&c.cuit);
 }
 function selCli(i){
   const c=S.g('yunco_clis',[])[i];if(!c)return;
@@ -1541,7 +1551,7 @@ function selCli(i){
   document.getElementById('cliCuit').value=c.cuit||'';
   document.getElementById('cliNombre').value=c.nom||'';
   document.getElementById('cliDom').value=c.domicilio||c.dom||'';
-  document.getElementById('cliIva').value=c.iva||'Consumidor Final';
+  document.getElementById('cliIva').value=ivaDeCliente(c);
   document.getElementById('cliBusqResults').classList.remove('visible');
   // Ocultar campos manuales cuando se selecciona un cliente existente
   document.getElementById('cliBusqResults').innerHTML='';
@@ -2511,6 +2521,9 @@ function procesar(modo){
     if(!existe){
       clientes.push({nom:nomCli,cuit:cuitCli,iva:document.getElementById('cliIva').value||'Consumidor Final',dom:document.getElementById('cliDom').value||''});
       S.s('yunco_clis',clientes);
+    } else {
+      const ivaSel=document.getElementById('cliIva').value;
+      if(data.tipo!=='B' && ivaSel && existe.iva!==ivaSel){ existe.iva=ivaSel; S.s('yunco_clis',clientes); }
     }
   }
 
