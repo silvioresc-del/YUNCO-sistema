@@ -151,6 +151,7 @@ button[title] { cursor: pointer; }
     <div class="tab activo" onclick="goTab('vendedores')">👤 Vendedores</div>
     <div class="tab" onclick="goTab('clave_maestra')">🔑 Clave Maestra</div>
     <div class="tab" id="tabDueno" onclick="goTab('sistema')">🛡️ Sistema</div>
+    <div class="tab" onclick="goTab('backup')">💾 Copia de seguridad</div>
   </div>
 
   <!-- VENDEDORES -->
@@ -235,6 +236,33 @@ button[title] { cursor: pointer; }
     </div>
   </div>
 
+  <!-- COPIA DE SEGURIDAD -->
+  <div class="panel" id="panel-backup">
+    <div class="form-card">
+      <h3>💾 Descargar copia de seguridad</h3>
+      <p style="color:var(--text-secondary);font-size:13px;margin-bottom:12px;line-height:1.6">
+        Baja un archivo con <b>todos</b> los datos del sistema: productos y stock, clientes, ventas, caja, cuentas corrientes, vendedores y auditoría.
+        Recomendado: una vez por semana y siempre antes de viajar. Guardalo en Archivos, en tu mail o en tu nube personal.
+      </p>
+      <p id="bkUltimo" style="font-size:13px;margin-bottom:12px"></p>
+      <div id="bkMsg" style="display:none" class="alert-box"></div>
+      <button class="btn btn-primario" onclick="exportarBackup(true)">⬇️ Descargar copia ahora</button>
+      <p style="color:var(--text-secondary);font-size:12px;margin-top:12px;line-height:1.5">
+        Ojo: el archivo incluye las claves de los usuarios del sistema. Guardalo en un lugar privado y no lo compartas.
+      </p>
+    </div>
+    <div class="form-card" style="border-color:rgba(239,68,68,.2)">
+      <h3>♻️ Restaurar desde una copia</h3>
+      <p style="color:var(--text-secondary);font-size:13px;margin-bottom:12px;line-height:1.6">
+        Reemplaza los datos actuales por los del archivo. Antes de restaurar, el sistema descarga automáticamente una copia de lo que hay ahora, por si te arrepentís.
+        Como todo se sincroniza, la restauración se replica en todos tus dispositivos.
+      </p>
+      <input type="file" id="bkArchivo" accept=".json,application/json" style="margin-bottom:12px;color:var(--text-primary)">
+      <div id="bkMsg2" style="display:none" class="alert-box"></div>
+      <button class="btn btn-rojo" onclick="restaurarBackup()">♻️ Restaurar copia</button>
+    </div>
+  </div>
+
   <!-- SISTEMA -->
   <div class="panel" id="panel-sistema">
     <div class="form-card">
@@ -303,6 +331,7 @@ function goTab(t){
     if(tb.getAttribute('onclick')==="goTab('"+t+"')") tb.classList.add('activo');
   });
   if(t==='vendedores') renderTablaVendedores();
+  if(t==='backup') bkMostrarUltimo();
 }
 
 function getClaves(){
@@ -436,6 +465,94 @@ function limpiarDatos(tipo){
   if(!confirm('Confirmación final: se eliminarán TODOS los datos de '+labels[tipo]+'. ¿Continuar?')) return;
   localStorage.removeItem(keys[tipo]);
   alert('Datos eliminados correctamente.');
+}
+
+// ── Copia de seguridad ──
+const BK_EXCLUIR=['yunco_session','yunco_sync_meta','yunco_sync_skip','yunco_sync_recargado','yunco_login_intentos'];
+function bkClaves(){
+  const r=[];
+  for(let i=0;i<localStorage.length;i++){
+    const k=localStorage.key(i);
+    if(k&&k.startsWith('yunco_')&&!BK_EXCLUIR.includes(k)) r.push(k);
+  }
+  return r.sort();
+}
+function armarBackup(){
+  const datos={};
+  bkClaves().forEach(k=>{datos[k]=localStorage.getItem(k);});
+  return {formato:'yunco-backup',version:1,fecha:new Date().toISOString(),usuario:vNombre||'',secciones:Object.keys(datos).length,datos:datos};
+}
+function bkNombreArchivo(){
+  const d=new Date(),p=n=>String(n).padStart(2,'0');
+  return 'YUNCO-backup-'+d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate())+'_'+p(d.getHours())+p(d.getMinutes())+'.json';
+}
+function bkDescargar(obj,usarShare){
+  const nombre=bkNombreArchivo();
+  const blob=new Blob([JSON.stringify(obj)],{type:'application/json'});
+  const file=new File([blob],nombre,{type:'application/json'});
+  if(usarShare&&navigator.canShare&&navigator.canShare({files:[file]})){
+    navigator.share({files:[file],title:nombre}).catch(()=>{});
+    return nombre;
+  }
+  const url=URL.createObjectURL(blob);
+  const a=document.createElement('a');a.href=url;a.download=nombre;
+  document.body.appendChild(a);a.click();a.remove();
+  setTimeout(()=>URL.revokeObjectURL(url),30000);
+  return nombre;
+}
+function bkMostrarUltimo(){
+  const u=S.g('yunco_ultimo_backup',null);
+  const el=document.getElementById('bkUltimo');
+  if(!el) return;
+  if(!u){el.innerHTML='<span style="color:#f59e0b">⚠️ Todavía no hiciste ninguna copia de seguridad.</span>';return;}
+  const f=new Date(u.fecha);
+  const dias=Math.floor((Date.now()-f.getTime())/86400000);
+  const col=dias>7?'#f59e0b':'#22c55e';
+  el.innerHTML='<span style="color:'+col+'">Última copia: '+f.toLocaleDateString('es-AR')+' '+f.toLocaleTimeString('es-AR',{hour:'2-digit',minute:'2-digit'})+' (hace '+dias+' día'+(dias===1?'':'s')+', por '+(u.usuario||'—')+')</span>';
+}
+function exportarBackup(usarShare){
+  const m=document.getElementById('bkMsg');
+  try{
+    const obj=armarBackup();
+    const nombre=bkDescargar(obj,usarShare!==false);
+    S.s('yunco_ultimo_backup',{fecha:obj.fecha,usuario:vNombre||'',secciones:obj.secciones});
+    bkMostrarUltimo();
+    showMsg(m,'Copia generada: '+nombre+' ('+obj.secciones+' secciones). Guardala en un lugar seguro.','success');
+  }catch(e){
+    showMsg(m,'No se pudo generar la copia: '+(e&&e.message?e.message:e),'error');
+  }
+}
+function restaurarBackup(){
+  const m=document.getElementById('bkMsg2');
+  const inp=document.getElementById('bkArchivo');
+  const f=inp&&inp.files&&inp.files[0];
+  if(!f){showMsg(m,'Elegí primero el archivo de la copia (.json).','error');return;}
+  const rd=new FileReader();
+  rd.onload=function(){
+    let obj;
+    try{ obj=JSON.parse(rd.result); }catch(e){ showMsg(m,'El archivo no es válido (no se pudo leer).','error'); return; }
+    if(!obj||obj.formato!=='yunco-backup'||!obj.datos||typeof obj.datos!=='object'){
+      showMsg(m,'Ese archivo no es una copia de seguridad de YUNCO.','error'); return;
+    }
+    const claves=Object.keys(obj.datos).filter(k=>k.startsWith('yunco_')&&!BK_EXCLUIR.includes(k));
+    if(!claves.length){showMsg(m,'La copia está vacía.','error');return;}
+    const fecha=new Date(obj.fecha);
+    if(!confirm('Vas a REEMPLAZAR los datos actuales por los de la copia del '+fecha.toLocaleDateString('es-AR')+' '+fecha.toLocaleTimeString('es-AR',{hour:'2-digit',minute:'2-digit'})+' ('+claves.length+' secciones).\n\nAntes se descarga una copia de lo actual.\n\n¿Continuar?')) return;
+    const txt=prompt('Para confirmar escribí RESTAURAR (en mayúsculas):');
+    if(txt!=='RESTAURAR'){showMsg(m,'Cancelado: no se restauró nada.','error');return;}
+    // copia de seguridad previa (descarga directa)
+    try{ bkDescargar(armarBackup(),false); }catch(e){}
+    setTimeout(function(){
+      claves.forEach(function(k){
+        const v=obj.datos[k];
+        if(typeof v==='string') localStorage.setItem(k,v);
+      });
+      showMsg(m,'Restaurado ('+claves.length+' secciones). Esperá unos segundos a que diga Sincronizado; la página se recarga sola.','success');
+      setTimeout(function(){location.reload();},5000);
+    },1500);
+  };
+  rd.onerror=function(){showMsg(m,'No se pudo leer el archivo.','error');};
+  rd.readAsText(f);
 }
 
 function showMsg(el,msg,tipo){
