@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <html lang="es">
 <head>
+<script src="yunco-sync.js"></script>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Dashboard Técnico — YUNCO</title>
@@ -235,14 +236,25 @@ function goTab(t){
   if(t==='reportes') renderReportes();
 }
 
+function _fechaLocal(d){const p=n=>String(n).padStart(2,'0');return d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate());}
+function _hoyLocal(){return _fechaLocal(new Date());}
+function _esDeHoy(c,hoy){if(!c||!c.fecha)return false;const d=new Date(c.fecha);return !isNaN(d)&&_fechaLocal(d)===hoy;}
+function _prodsUnificados(){
+  return S.g('yunco_productos',[]).filter(p=>p&&p.activo!==false).map(p=>({
+    id:p.id,nombre:p.nombre,categoria:p.categoria||'Sin categoría',
+    stock:parseFloat(p.stock||0),min:parseFloat(p.stockMinimo||0),
+    unidad:p.unidadStock||p.unidad||'',venta:parseFloat(p.precioBase||0)
+  }));
+}
+
 function initDashboard(){
   // Stats
   const comps=S.g('yunco_comp',[]);
-  const prods=S.g('yunco_inv',[]);
+  const prods=_prodsUnificados();
   const ct=S.g('yunco_ctacte',{});
-  const hoy=new Date().toISOString().split('T')[0];
+  const hoy=_hoyLocal();
   const cajHoy=S.g('yunco_caja_'+hoy,null);
-  const totalHoy=comps.filter(c=>c.fecha&&c.fecha.startsWith(hoy)&&c.modo==='registrar').reduce((a,c)=>a+parseFloat(c.total||0),0);
+  const totalHoy=comps.filter(c=>_esDeHoy(c,hoy)&&c.modo==='registrar').reduce((a,c)=>a+parseFloat(c.total||0),0);
   const saldoCC=Object.values(ct).reduce((a,c)=>a+parseFloat(c.saldo||0),0);
   const sinStock=prods.filter(p=>parseFloat(p.stock||0)<=0).length;
 
@@ -291,7 +303,7 @@ function renderStock(){
   const q=(document.getElementById('stockBusq')?.value||'').toLowerCase();
   const cat=document.getElementById('stockCat')?.value||'';
   const filtro=document.getElementById('stockFiltro')?.value||'';
-  let prods=S.g('yunco_inv',[]);
+  let prods=_prodsUnificados();
   // Fill categories
   const cats=[...new Set(prods.map(p=>p.categoria).filter(Boolean))].sort();
   const selCat=document.getElementById('stockCat');
@@ -358,7 +370,7 @@ function renderClientes(){
 function toggleHist(id){const el=document.getElementById(id);if(el)el.style.display=el.style.display==='none'?'block':'none';}
 
 function renderCaja(){
-  const hoy=new Date().toISOString().split('T')[0];
+  const hoy=_hoyLocal();
   const cajHoy=S.g('yunco_caja_'+hoy,null);
   const el=document.getElementById('cajaDashboard');
 
@@ -380,7 +392,7 @@ function renderCaja(){
     const estado=cajHoy.abierta?'🟢 Abierta':'🔴 Cerrada';
     const apertura=cajHoy.apertura?new Date(cajHoy.apertura).toLocaleString('es-AR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}):'-';
     const cierre=cajHoy.cierre?new Date(cajHoy.cierre).toLocaleString('es-AR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}):'-';
-    const compsHoy=S.g('yunco_comp',[]).filter(c=>c.fecha&&c.fecha.startsWith(hoy)&&c.modo==='registrar');
+    const compsHoy=S.g('yunco_comp',[]).filter(c=>_esDeHoy(c,hoy)&&c.modo==='registrar');
     const totalHoy=compsHoy.reduce((a,c)=>a+parseFloat(c.total||0),0);
     const cobrosCC=(cajHoy.cobros_cte||[]).reduce((a,c)=>a+parseFloat(c.monto||0),0);
     html+=`<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:12px;margin-bottom:14px">
@@ -490,7 +502,7 @@ function exportarExcel(seccion){
   }
 
   else if(seccion === 'stock'){
-    const prods = S.g('yunco_inv',[]);
+    const prods = _prodsUnificados();
     const rows = prods.map(p=>({
       Producto: p.nombre, Categoria: p.categoria,
       Stock: parseFloat(p.stock||0), Minimo: parseFloat(p.min||0),
