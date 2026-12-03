@@ -2836,7 +2836,7 @@ function emitirPres(imprimir){
   nums.PRES=nro;S.s('yunco_nums',nums);
   if(imprimir){
     const html=buildFacturaHTML(p,true);
-    
+    abrirVentanaImpresion(html,'Presupuesto '+nroStr);
   }else alert('✅ Presupuesto '+nroStr+' guardado.');
   updNroPres();
 }
