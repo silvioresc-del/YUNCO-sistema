@@ -1072,9 +1072,9 @@ table { min-width: 500px; }
       <div style="overflow-x:auto">
         <table class="items-tabla">
           <thead><tr>
-            <th style="width:85px">Código</th><th>Descripción</th>
-            <th style="width:72px">Cant.</th><th style="width:75px">U.Med.</th>
-            <th style="width:115px">Pr.Unit.</th><th style="width:68px">%IVA</th>
+            <th>Descripción</th>
+            <th style="width:72px">Cant.</th><th style="width:75px">Bonif.</th>
+            <th style="width:115px">Precio Unit.</th><th style="width:75px">% IVA</th>
             <th style="width:115px">Subtotal</th><th style="width:34px"></th>
           </tr></thead>
           <tbody id="presBody"></tbody>
@@ -1601,7 +1601,7 @@ function addItem(bodyId,calcFn){
   style="text-align:right;width:100%"></td>
 <td><input type="number" value="" placeholder="0" min="0" max="30"
   id="${id}_bonif"
-  oninput="if(parseFloat(this.value)>30)this.value=30;recalc()"
+  oninput="if(parseFloat(this.value)>30)this.value=30;${calcFn}()"
   onkeydown="handleItemEnter(event,'${id}_precio')"
   style="width:100%"></td>
 <td><input type="number" value="0" min="0" step="any"
@@ -1623,7 +1623,7 @@ function addItem(bodyId,calcFn){
   updateDelBtns(bodyId);
 }
 function delItem(id,fn){
-  const bodyId = fn==='recalc'?'itemsBody':'presItemsBody';
+  const bodyId = fn==='recalc'?'itemsBody':'presBody';
   const rows = document.querySelectorAll('#'+bodyId+' tr');
   if(rows.length <= 1){ alert('Debe haber al menos una línea de detalle.'); return; }
   const el=document.getElementById(id);if(el)el.remove();
@@ -1691,7 +1691,7 @@ function recalcPres(){
   document.querySelectorAll('#presBody tr').forEach(tr=>{
     const inp=tr.querySelectorAll('input'),sel=tr.querySelectorAll('select');
     if(inp.length<5)return;
-    const cant=parseFloat(inp[2].value)||0,p=parseFloat(inp[4].value)||0,pct=parseFloat(sel[0]?.value||21),sub=cant*p;
+    const cant=parseFloat(inp[2].value)||0,bonif=Math.min(parseFloat(inp[3].value)||0,30),p=(parseFloat(inp[4].value)||0)*(1-bonif/100),pct=parseFloat(sel[0]?.value||21),sub=cant*p;
     neto+=sub/(1+pct/100);ivaT+=sub-sub/(1+pct/100);
     const si=tr.querySelector('[id$="_s"]');if(si)si.value=fmt(sub);
   });
