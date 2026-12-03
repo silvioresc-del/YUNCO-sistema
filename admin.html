@@ -150,6 +150,7 @@ button[title] { cursor: pointer; }
   <div class="tabs">
     <div class="tab activo" onclick="goTab('vendedores')">👤 Vendedores</div>
     <div class="tab" onclick="goTab('clave_maestra')">🔑 Clave Maestra</div>
+    <div class="tab" onclick="goTab('misclaves')">🔐 Claves de acceso</div>
     <div class="tab" id="tabDueno" onclick="goTab('sistema')">🛡️ Sistema</div>
     <div class="tab" onclick="goTab('backup')">💾 Copia de seguridad</div>
   </div>
@@ -260,6 +261,38 @@ button[title] { cursor: pointer; }
       <input type="file" id="bkArchivo" accept=".json,application/json" style="margin-bottom:12px;color:var(--text-primary)">
       <div id="bkMsg2" style="display:none" class="alert-box"></div>
       <button class="btn btn-rojo" onclick="restaurarBackup()">♻️ Restaurar copia</button>
+    </div>
+  </div>
+
+  <!-- CLAVES DE ACCESO (gerente / dueño / admin) -->
+  <div class="panel" id="panel-misclaves">
+    <div class="form-card">
+      <h3>🔐 Cambiar clave de acceso</h3>
+      <p style="color:var(--text-secondary);font-size:13px;margin-bottom:12px;line-height:1.6">
+        Cambiá la clave con la que entran el Gerente General, el Dueño o el Admin Técnico. Para autorizar el cambio se pide la clave maestra.
+      </p>
+      <div class="form-row">
+        <div class="form-group">
+          <label>Usuario</label>
+          <select id="mcUsuario"><option value="gerente">Gerente General</option><option value="dueno">Dueño</option><option value="admin">Admin Técnico</option></select>
+        </div>
+        <div class="form-group">
+          <label>Clave maestra</label>
+          <input type="password" id="mcMaestra" placeholder="Clave maestra">
+        </div>
+      </div>
+      <div class="form-row">
+        <div class="form-group">
+          <label>Nueva clave</label>
+          <input type="password" id="mcNueva" placeholder="Mínimo 6 caracteres">
+        </div>
+        <div class="form-group">
+          <label>Confirmar nueva clave</label>
+          <input type="password" id="mcConf" placeholder="Repetir clave">
+        </div>
+      </div>
+      <div id="mcMsg" style="display:none" class="alert-box"></div>
+      <button class="btn btn-primario" onclick="cambiarClaveAcceso()">💾 Actualizar clave</button>
     </div>
   </div>
 
@@ -441,6 +474,23 @@ function verClaveMaestra(){
     el.style.display='none';
     document.getElementById('btnVerCM').textContent='👁 Ver clave actual';
   }
+}
+
+function cambiarClaveAcceso(){
+  const u=document.getElementById('mcUsuario').value;
+  const cm=document.getElementById('mcMaestra').value;
+  const nueva=document.getElementById('mcNueva').value;
+  const conf=document.getElementById('mcConf').value;
+  const msg=document.getElementById('mcMsg');
+  const cmActual=localStorage.getItem('yunco_cm')||'SANTINO15';
+  if(cm!==cmActual){showMsg(msg,'La clave maestra es incorrecta.','error');return;}
+  if(!nueva||nueva.length<6){showMsg(msg,'La nueva clave debe tener al menos 6 caracteres.','error');return;}
+  if(nueva!==conf){showMsg(msg,'Las claves no coinciden.','error');return;}
+  const claves=S.g('yunco_claves',{});
+  claves[u]=nueva;
+  S.s('yunco_claves',claves);
+  showMsg(msg,'Clave actualizada correctamente.','success');
+  ['mcMaestra','mcNueva','mcConf'].forEach(i=>document.getElementById(i).value='');
 }
 
 function cambiarClaveGerente(){
