@@ -2658,15 +2658,10 @@ function procesar(modo){
     return;
   }
 
-  // Vendedor necesita autorización para venta en Cuenta Corriente
+  // Venta en Cuenta Corriente: el vendedor puede cargarla sin autorización; queda registrada en auditoría para revisión del gerente
   const pagoSel = document.getElementById('medioPago')?.value || '';
-  if(vRol === 'vendedor' && pagoSel === 'cuenta_corriente'){
-    requiereAutorizacion('cuenta_corriente', function(auth){
-      auditSys('ventas', 'VENTA_CC', 'Cuenta Corriente autorizado por ' + auth.nomAut);
-      // Re-run procesar after authorization
-      procesar(modo);
-    });
-    return;
+  if(vRol === 'vendedor' && pagoSel === 'cuenta_corriente' && modo === 'registrar'){
+    try{ auditSys('ventas', 'VENTA_CC', 'Cuenta Corriente cargada por vendedor ' + (vNombre||vAct||'')); }catch(e){}
   }
   const items=getItemsFrom('itemsBody');
   if(!items.length){alert('Agregá al menos un producto.');return;}
