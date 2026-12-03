@@ -2036,6 +2036,9 @@ async function compartirPDF(){
   const botones = document.querySelectorAll('.btn-pdf');
   const setTxt = function(t){ botones.forEach(function(b){ b.textContent = t; }); };
   const BTN = '📄 Enviar / Imprimir PDF';
+  const movil = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Mac/i.test(navigator.platform||''));
+  let ventana = null;
+  if(!movil){ try{ ventana = window.open('', '_blank'); }catch(e){ ventana = null; } }
   try{
     if(!comp) throw new Error('No hay comprobante para convertir.');
     if(!_pdfBlob || _pdfName !== nombre){
@@ -2044,6 +2047,18 @@ async function compartirPDF(){
       const doc = generarPDFComprobante(comp.v, comp.esPres);
       _pdfBlob = doc.output('blob');
       _pdfName = nombre;
+    }
+    if(!movil){
+      const urlPc = URL.createObjectURL(_pdfBlob);
+      if(ventana){ ventana.location.href = urlPc; }
+      else {
+        const a0 = document.createElement('a');
+        a0.href = urlPc; a0.download = nombre;
+        document.body.appendChild(a0); a0.click(); a0.remove();
+      }
+      setTimeout(function(){ URL.revokeObjectURL(urlPc); }, 120000);
+      setTxt(BTN);
+      return;
     }
     const file = new File([_pdfBlob], nombre, {type:'application/pdf'});
     if(navigator.canShare && navigator.canShare({files:[file]})){
@@ -2063,6 +2078,7 @@ async function compartirPDF(){
     setTimeout(function(){ URL.revokeObjectURL(url); }, 30000);
     setTxt(BTN);
   }catch(e){
+    try{ if(ventana) ventana.close(); }catch(_){}
     setTxt(BTN);
     alert('No se pudo generar el PDF: ' + (e && e.message ? e.message : e));
   }
@@ -2086,6 +2102,7 @@ function abrirVentanaImpresion(html, titulo){
     .print-page.print-page.print-page .pie{color:#555;}
     .print-page.print-page.print-page th{background:#eee;}
     .print-page.print-page.print-page .fp-dolar{font-size:8px;margin-top:3px;color:#555;}
+    @media (min-width:900px){.barra-inf{display:none !important;}}
     .marco{border:2px solid #000;border-radius:4px;padding:4mm;display:flex;flex-direction:column;flex:1;min-height:255mm;}
     .logo-box{text-align:center;width:100%;}
     .logo-sub{font-size:9px;font-weight:800;color:#000;margin-top:3px;}
@@ -2129,13 +2146,13 @@ function abrirVentanaImpresion(html, titulo){
   printDiv.style.cssText = 'position:fixed;inset:0;z-index:99999;background:#f0f0f0;overflow-y:auto;';
   printDiv.innerHTML =
     '<div class="no-print" style="background:#1a3a5c;padding:max(10px,env(safe-area-inset-top)) 16px 10px;padding-top:60px;display:flex;gap:10px;align-items:center;justify-content:flex-end;position:sticky;top:0;z-index:10">' +
-    '<span style="color:#a8d4f5;font-size:13px;font-weight:600;flex:1">' + titulo + '<br><small style="font-weight:400">Para imprimir: tocá el botón azul y elegí Imprimir en el menú</small></span>' +
+    '<span style="color:#a8d4f5;font-size:13px;font-weight:600;flex:1">' + titulo + '<br><small style="font-weight:400">Tocá el botón azul para abrir el PDF. Desde ahí imprimilo o enviálo</small></span>' +
     '<button class="btn-pdf" onclick="compartirPDF()" style="padding:9px 18px;background:#2563eb;color:#fff;border:none;border-radius:8px;font-size:13px;font-weight:700;cursor:pointer">📄 Enviar / Imprimir PDF</button>' +
     '<button onclick="closePrint()" style="padding:9px 18px;background:#ef4444;color:#fff;border:none;border-radius:8px;font-size:13px;font-weight:700;cursor:pointer" title="Cerrar vista previa">✕ Cerrar</button>' +
     '</div>' +
     '<style>' + CSS + '</style>' +
     '<div class="print-page">' + html + '</div>' +
-    '<div class="no-print" style="position:fixed;left:0;right:0;bottom:0;z-index:100000;display:flex;gap:12px;padding:12px 16px calc(12px + env(safe-area-inset-bottom));background:rgba(26,58,92,.96)">' +
+    '<div class="no-print barra-inf" style="position:fixed;left:0;right:0;bottom:0;z-index:100000;display:flex;gap:12px;padding:12px 16px calc(12px + env(safe-area-inset-bottom));background:rgba(26,58,92,.96)">' +
     '<button class="btn-pdf" onclick="compartirPDF()" style="flex:3;min-height:52px;background:#2563eb;color:#fff;border:none;border-radius:10px;font-size:16px;font-weight:700">📄 Enviar / Imprimir PDF</button>' +
     '<button onclick="closePrint()" style="flex:1;min-height:52px;background:#ef4444;color:#fff;border:none;border-radius:10px;font-size:16px;font-weight:700">✕ Cerrar</button>' +
     '</div>';
