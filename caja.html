@@ -302,7 +302,7 @@ button[title] { cursor: pointer; }
       </div>
       <div style="display:flex;gap:10px;flex-wrap:wrap" id="botonesGerente">
         <button class="btn btn-amarillo" onclick="solAuth('Cerrar caja del día',cerrarCaja)" title="Cerrar la caja del día">🔒 Cerrar Caja</button>
-        <button class="btn btn-primario" onclick="previsualizarCierre()">👁 Vista Previa</button>
+        <button class="btn btn-primario" onclick="previsualizarCierre()">📄 Resumen de cierre (PDF)</button>
       </div>
     </div>
 
@@ -631,7 +631,7 @@ function actualizarStats(){
   });
 
   const totGastos=gastos.reduce((a,g)=>a+parseFloat(g.monto||0),0);
-  const saldo=totVentas-totGastos;
+  const saldo=(ef+tr+qr+ta+ch)-totGastos;
 
   document.getElementById('stIngreso').textContent=fmt(totVentas);
   document.getElementById('stGasto').textContent=fmt(totGastos);
@@ -832,103 +832,148 @@ function cerrarCaja(){
 }
 
 function generarResumen(fecha){
-  const ventas=getVentasHoy(getFechaHoy());
   const hoy = fecha || getFechaHoy();
+  const ventas=getVentasHoy(hoy);
   const caja=S.g('yunco_caja_' + hoy,{gastos:[],cobros_cte:[]});
   let totVentas=0,ef=0,tr=0,qr=0,ta=0,ch=0,cc=0;
-  ventas.forEach(v=>{const t=parseFloat(v.total)||0;totVentas+=t;if(v.pago==='efectivo')ef+=t;else if(v.pago==='transferencia')tr+=t;else if(v.pago==='qr')qr+=t;else if(v.pago==='tarjeta')ta+=t;else if(v.pago==='cheque')ch+=t;else if(v.pago==='cuenta_corriente')cc+=t;});
-  (caja.cobros_cte||[]).forEach(c=>{const m=parseFloat(c.monto)||0;totVentas+=m;if(c.medio==='efectivo')ef+=m;else if(c.medio==='transferencia')tr+=m;else if(c.medio==='cheque')ch+=m;});
+  const v={ef:0,tr:0,qr:0,ta:0,ch:0}, c={ef:0,tr:0,qr:0,ta:0,ch:0};
+  ventas.forEach(x=>{const t=parseFloat(x.total)||0;totVentas+=t;
+    if(x.pago==='efectivo'){ef+=t;v.ef+=t;}else if(x.pago==='transferencia'){tr+=t;v.tr+=t;}else if(x.pago==='qr'){qr+=t;v.qr+=t;}
+    else if(x.pago==='tarjeta'){ta+=t;v.ta+=t;}else if(x.pago==='cheque'){ch+=t;v.ch+=t;}else if(x.pago==='cuenta_corriente'){cc+=t;}});
+  let totCobrosCC=0;
+  (caja.cobros_cte||[]).forEach(x=>{const m=parseFloat(x.monto)||0;totCobrosCC+=m;
+    if(x.medio==='efectivo'){ef+=m;c.ef+=m;}else if(x.medio==='transferencia'){tr+=m;c.tr+=m;}else if(x.medio==='cheque'){ch+=m;c.ch+=m;}
+    else if(x.medio==='qr'){qr+=m;c.qr+=m;}else if(x.medio==='tarjeta'){ta+=m;c.ta+=m;}});
   const totGastos=(caja.gastos||[]).reduce((a,g)=>a+parseFloat(g.monto||0),0);
-  return{totVentas,totGastos,saldo:totVentas-totGastos,ef,tr,qr,ta,ch,cc,cantFacturas:ventas.length,gastos:caja.gastos||[],ventas};
+  const cobrado=ef+tr+qr+ta+ch;
+  return{totVentas:totVentas+totCobrosCC,totGastos,cobrado,saldo:cobrado-totGastos,efectivoNeto:ef-totGastos,ef,tr,qr,ta,ch,cc,v,c,totCobrosCC,totVentasDia:totVentas,cantFacturas:ventas.length,gastos:caja.gastos||[],ventas};
 }
 
-// VISTA PREVIA / PDF
-function previsualizarCierre(imprimir=false){
-  const r=generarResumen();
-  const hoy=getFechaHoy();
-  const d=new Date(hoy+'T00:00:00');
-  const fecha=d.toLocaleDateString('es-AR',{weekday:'long',day:'numeric',month:'long',year:'numeric'});
+
+// ── PDF del cierre de caja (vectorial con jsPDF; funciona en iPad, celular y compu) ──
+function _cargarJsPDF(){
+  return new Promise(function(res, rej){
+    if(window.jspdf && window.jspdf.jsPDF) return res();
+    const sc=document.createElement('script');
+    sc.src=window.YUNCO_JSPDF_URL||'https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js';
+    sc.onload=function(){(window.jspdf&&window.jspdf.jsPDF)?res():rej(new Error('No se pudo iniciar el generador de PDF.'));};
+    sc.onerror=function(){rej(new Error('No se pudo cargar el generador de PDF. Revisá la conexión a internet.'));};
+    document.head.appendChild(sc);
+  });
+}
+function _tx(t){return String(t==null?'':t).replace(/<[^>]*>/g,'').replace(/[^ -ÿ–—]/g,'').replace(/\s+/g,' ').trim();}
+function generarPDFCierre(r, hoy){
+  const {jsPDF}=window.jspdf;
+  const doc=new jsPDF({unit:'mm',format:'a4'});
+  const PW=210,PH=297,MX=12,W=PW-2*MX;
+  const money=n=>_tx(fmtFull(n));
+  const T=(t,x,y,o)=>doc.text(_tx(t),x,y,o||{});
   const vends=S.g('yunco_vend',{});
-  const filasVentas=r.ventas.map(v=>{
-    const hora=new Date(v.fecha).toLocaleTimeString('es-AR',{hour:'2-digit',minute:'2-digit'});
-    const vN=vends[v.vend]?.nombre||(v.vend==='admin'?'Admin':v.vend==='gerente'?'Gerente':'V'+v.vend);
-    const pl={efectivo:'Efectivo',transferencia:'Transferencia',qr:'QR',tarjeta:'Tarjeta',cheque:'Cheque',cuenta_corriente:'Cta.Cte'};
-    return`<tr><td>${v.nro}</td><td>Fact.${v.tipo}</td><td>${v.cli?.nom||'-'}</td><td>${pl[v.pago]||v.pago}</td><td style="text-align:right;font-weight:700">${fmtFull(v.total)}</td><td>${vN}</td><td>${hora}</td></tr>`;}).join('');
-  const filasGastos=(r.gastos||[]).map(g=>`<tr><td>${g.desc}</td><td>${g.cat}</td><td style="text-align:right;color:#c0392b;font-weight:700">${fmtFull(g.monto)}</td></tr>`).join('');
-
-  const html=`
-<div style="font-family:Arial,sans-serif;color:#000;max-width:800px;margin:0 auto;padding:20px">
-  <div style="text-align:center;margin-bottom:20px;border-bottom:3px solid #000;padding-bottom:16px">
-    <div style="font-size:36px;font-weight:900;color:#c0392b;-webkit-text-stroke:2px #555;letter-spacing:2px">Yunco</div>
-    <div style="font-size:11px;color:#555">FEMO SRL · CUIT 30-718081463-3 · Av. Juan B. Justo 1223, San Miguel de Tucumán</div>
-    <div style="font-size:18px;font-weight:700;margin-top:8px;text-transform:uppercase;letter-spacing:2px">Resumen de Cierre de Caja</div>
-    <div style="font-size:13px;color:#555;margin-top:4px;text-transform:capitalize">${fecha}</div>
-  </div>
-
-  <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px;margin-bottom:20px">
-    <div style="border:2px solid #27ae60;border-radius:8px;padding:12px;text-align:center">
-      <div style="font-size:11px;color:#555;text-transform:uppercase;letter-spacing:1px">Total Ingresos</div>
-      <div style="font-size:24px;font-weight:900;color:#27ae60">${fmtFull(r.totVentas)}</div>
-    </div>
-    <div style="border:2px solid #c0392b;border-radius:8px;padding:12px;text-align:center">
-      <div style="font-size:11px;color:#555;text-transform:uppercase;letter-spacing:1px">Total Gastos</div>
-      <div style="font-size:24px;font-weight:900;color:#c0392b">${fmtFull(r.totGastos)}</div>
-    </div>
-    <div style="border:2px solid #2d7fba;border-radius:8px;padding:12px;text-align:center">
-      <div style="font-size:11px;color:#555;text-transform:uppercase;letter-spacing:1px">Saldo Neto</div>
-      <div style="font-size:24px;font-weight:900;color:${r.saldo>=0?'#27ae60':'#c0392b'}">${fmtFull(r.saldo)}</div>
-    </div>
-  </div>
-
-  <div style="margin-bottom:16px">
-    <div style="font-weight:700;font-size:13px;text-transform:uppercase;letter-spacing:1px;margin-bottom:8px;border-bottom:1px solid #ddd;padding-bottom:4px">Desglose por Medio de Pago</div>
-    <table style="width:100%;border-collapse:collapse;font-size:12px">
-      <tr><td style="padding:5px 8px">💵 Efectivo</td><td style="text-align:right;font-weight:700;padding:5px 8px">${fmtFull(r.ef)}</td></tr>
-      <tr style="background:#f9f9f9"><td style="padding:5px 8px">🏦 Transferencia</td><td style="text-align:right;font-weight:700;padding:5px 8px">${fmtFull(r.tr)}</td></tr>
-      <tr><td style="padding:5px 8px">📱 QR</td><td style="text-align:right;font-weight:700;padding:5px 8px">${fmtFull(r.qr)}</td></tr>
-      <tr style="background:#f9f9f9"><td style="padding:5px 8px">💳 Tarjeta</td><td style="text-align:right;font-weight:700;padding:5px 8px">${fmtFull(r.ta)}</td></tr>
-      <tr><td style="padding:5px 8px">📄 Cheque</td><td style="text-align:right;font-weight:700;padding:5px 8px">${fmtFull(r.ch)}</td></tr>
-      <tr style="background:#f9f9f9"><td style="padding:5px 8px">📒 Cta. Corriente</td><td style="text-align:right;font-weight:700;padding:5px 8px">${fmtFull(r.cc)}</td></tr>
-    </table>
-  </div>
-
-  ${r.ventas.length?`<div style="margin-bottom:16px">
-    <div style="font-weight:700;font-size:13px;text-transform:uppercase;letter-spacing:1px;margin-bottom:8px;border-bottom:1px solid #ddd;padding-bottom:4px">Comprobantes del Día (${r.cantFacturas})</div>
-    <table style="width:100%;border-collapse:collapse;font-size:11px">
-      <thead><tr style="background:#eee"><th style="padding:5px 8px;text-align:left">N°</th><th style="padding:5px 8px;text-align:left">Tipo</th><th style="padding:5px 8px;text-align:left">Cliente</th><th style="padding:5px 8px;text-align:left">Pago</th><th style="padding:5px 8px;text-align:right">Total</th><th style="padding:5px 8px;text-align:left">Vendedor</th><th style="padding:5px 8px;text-align:left">Hora</th></tr></thead>
-      <tbody>${filasVentas}</tbody>
-    </table>
-  </div>`:''}
-
-  ${r.gastos&&r.gastos.length?`<div style="margin-bottom:16px">
-    <div style="font-weight:700;font-size:13px;text-transform:uppercase;letter-spacing:1px;margin-bottom:8px;border-bottom:1px solid #ddd;padding-bottom:4px">Gastos del Día</div>
-    <table style="width:100%;border-collapse:collapse;font-size:11px">
-      <thead><tr style="background:#eee"><th style="padding:5px 8px;text-align:left">Descripción</th><th style="padding:5px 8px;text-align:left">Categoría</th><th style="padding:5px 8px;text-align:right">Monto</th></tr></thead>
-      <tbody>${filasGastos}</tbody>
-    </table>
-  </div>`:''}
-
-  <div style="margin-top:20px;border-top:2px solid #000;padding-top:12px;display:flex;justify-content:space-between;font-size:11px;color:#555">
-    <span>YUNCO DE FEMO SRL · yuncosrl@hotmail.com</span>
-    <span>WhatsApp: 381 6 24 41 05</span>
-    <span>Generado: ${new Date().toLocaleString('es-AR')}</span>
-  </div>
-</div>`;
-
-  const w=window.open('','_blank','width=900,height=700');
-  w.document.write(`<!DOCTYPE html><html><head><meta charset="UTF-8"><title>Cierre de Caja ${hoy}</title></head><body>${html}
-  <div style="text-align:center;margin-top:20px;font-family:Arial,sans-serif">
-    <button onclick="window.print()" style="padding:12px 24px;background:#2d7fba;color:#fff;border:none;border-radius:8px;font-size:15px;font-weight:700;cursor:pointer;margin-right:10px">🖨 Imprimir / Guardar PDF</button>
-    <button onclick="compartirWhatsApp()" style="padding:12px 24px;background:#25D366;color:#fff;border:none;border-radius:8px;font-size:15px;font-weight:700;cursor:pointer">📱 Enviar por WhatsApp</button>
-  </div>
-  <script>
-  function compartirWhatsApp(){
-    const texto = encodeURIComponent("📊 *CIERRE DE CAJA YUNCO*\\n📅 ${fecha}\\n\\n💰 *Total Ingresos:* ${fmtFull(r.totVentas)}\\n💸 *Total Gastos:* ${fmtFull(r.totGastos)}\\n📊 *Saldo Neto:* ${fmtFull(r.saldo)}\\n\\n💵 Efectivo: ${fmtFull(r.ef)}\\n🏦 Transferencia: ${fmtFull(r.tr)}\\n📱 QR: ${fmtFull(r.qr)}\\n💳 Tarjeta: ${fmtFull(r.ta)}\\n📄 Cheque: ${fmtFull(r.ch)}\\n📒 Cta.Cte: ${fmtFull(r.cc)}\\n\\n📋 Comprobantes: ${r.cantFacturas}");
-    window.open("https://wa.me/?text="+texto,"_blank");
+  const fechaTxt=new Date(hoy+'T00:00:00').toLocaleDateString('es-AR',{weekday:'long',day:'numeric',month:'long',year:'numeric'});
+  let y=0, pag=1;
+  function marco(){doc.setDrawColor(0);doc.setLineWidth(0.7);doc.roundedRect(8,8,PW-16,PH-16,1.5,1.5);}
+  function pie(){
+    doc.setFont('helvetica','normal');doc.setFontSize(7.5);doc.setTextColor(90);
+    T('YUNCO DE FEMO SRL - yuncosrl@hotmail.com - WhatsApp 381 6 24 41 05 - Generado: '+new Date().toLocaleString('es-AR'),PW/2,PH-11,{align:'center'});
+    T('Hoja '+pag,PW-MX,PH-11,{align:'right'});doc.setTextColor(0);
   }
-  <\/script>
-  </body></html>`);
-  w.document.close();
+  function nueva(){pie();doc.addPage();pag++;marco();y=18;}
+  function seg(h){if(y+h>PH-16)nueva();}
+  function titulo(t){seg(14);doc.setFont('helvetica','bold');doc.setFontSize(10);doc.setTextColor(0);T(t.toUpperCase(),MX,y);y+=1.8;doc.setLineWidth(0.3);doc.line(MX,y,MX+W,y);y+=5;}
+  marco();
+  // Encabezado
+  doc.setFont('helvetica','bold');doc.setFontSize(26);doc.setTextColor(192,57,43);T('Yunco',PW/2,24,{align:'center'});
+  doc.setFontSize(9);doc.setTextColor(0);T('de FEMO SRL',PW/2,29.5,{align:'center'});
+  doc.setFont('helvetica','normal');doc.setFontSize(8);doc.setTextColor(80);
+  T('CUIT 30-718081463-3 - Av. Juan B. Justo 1223, San Miguel de Tucuman',PW/2,34,{align:'center'});
+  doc.setTextColor(0);doc.setFont('helvetica','bold');doc.setFontSize(13);T('RESUMEN DE CIERRE DE CAJA',PW/2,42,{align:'center'});
+  doc.setFont('helvetica','normal');doc.setFontSize(10);T(fechaTxt.charAt(0).toUpperCase()+fechaTxt.slice(1),PW/2,47.5,{align:'center'});
+  doc.setLineWidth(0.6);doc.line(MX,51,MX+W,51);
+  y=57;
+  // 4 cuadros
+  const bw=(W-9)/4, boxes=[['VENTAS DEL DIA',r.totVentasDia,'incluye cta. cte.',[60,60,60]],['DINERO COBRADO',r.cobrado,'sin cta. cte.',[39,174,96]],['TOTAL GASTOS',r.totGastos,'en efectivo',[192,57,43]],['SALDO NETO',r.saldo,'cobrado - gastos',r.saldo>=0?[39,174,96]:[192,57,43]]];
+  boxes.forEach((b,i)=>{const x=MX+i*(bw+3);doc.setDrawColor(b[3][0],b[3][1],b[3][2]);doc.setLineWidth(0.7);doc.roundedRect(x,y,bw,20,1.5,1.5);
+    doc.setFont('helvetica','normal');doc.setFontSize(7);doc.setTextColor(90);T(b[0],x+bw/2,y+5,{align:'center'});
+    doc.setFont('helvetica','bold');doc.setFontSize(11.5);doc.setTextColor(b[3][0],b[3][1],b[3][2]);T(money(b[1]),x+bw/2,y+12.5,{align:'center'});
+    doc.setFont('helvetica','normal');doc.setFontSize(6.5);doc.setTextColor(120);T(b[2],x+bw/2,y+17,{align:'center'});});
+  doc.setDrawColor(0);doc.setTextColor(0);y+=28;
+  // Desglose
+  titulo('Desglose por medio de pago');
+  const cx=[MX+2,MX+W-92,MX+W-52,MX+W-3];
+  function fila(cols,bold,fill){seg(7);if(fill){doc.setFillColor(fill[0],fill[1],fill[2]);doc.rect(MX,y-4.2,W,6.4,'F');}
+    doc.setFont('helvetica',bold?'bold':'normal');doc.setFontSize(9);doc.setTextColor(0);
+    T(cols[0],cx[0],y);T(cols[1],cx[1],y,{align:'right'});T(cols[2],cx[2],y,{align:'right'});T(cols[3],cx[3],y,{align:'right'});y+=6.4;}
+  fila(['Medio','Ventas','Cobros cta. cte.','Total cobrado'],true,[235,235,235]);
+  [['Efectivo','ef'],['Transferencia','tr'],['QR','qr'],['Tarjeta','ta'],['Cheque','ch']].forEach((m,i)=>fila([m[0],money(r.v[m[1]]),money(r.c[m[1]]),money(r[m[1]])],false,i%2?[248,248,248]:null));
+  fila(['Cuenta Corriente (a cobrar)',money(r.cc),'',''],true,[255,243,224]);
+  y+=1;doc.setLineWidth(0.5);doc.line(MX,y-3.5,MX+W,y-3.5);
+  fila(['Efectivo en caja (efectivo - gastos)','','',money(r.efectivoNeto)],true,null);
+  y+=4;
+  // Comprobantes
+  if(r.ventas.length){
+    titulo('Comprobantes del dia ('+r.cantFacturas+')');
+    const pl={efectivo:'Efectivo',transferencia:'Transferencia',qr:'QR',tarjeta:'Tarjeta',cheque:'Cheque',cuenta_corriente:'Cta.Cte'};
+    const xs=[MX+2,MX+32,MX+47,MX+W-78,MX+W-26,MX+W-3];
+    function fv(c,b,fill){seg(6.4);if(fill){doc.setFillColor(fill[0],fill[1],fill[2]);doc.rect(MX,y-4,W,6,'F');}
+      doc.setFont('helvetica',b?'bold':'normal');doc.setFontSize(8);doc.setTextColor(0);
+      T(c[0],xs[0],y);T(c[1],xs[1],y);let cl=_tx(c[2]);while(doc.getTextWidth(cl)>xs[3]-xs[2]-3&&cl.length>3)cl=cl.slice(0,-2);T(cl,xs[2],y);T(c[3],xs[3],y);T(c[4],xs[4],y,{align:'right'});T(c[5],xs[5],y,{align:'right'});y+=6;}
+    fv(['N','Tipo','Cliente','Pago','Total','Vend.'],true,[235,235,235]);
+    r.ventas.forEach((v,i)=>{const vn=vends[v.vend]?.nombre||(v.vend==='admin'?'Admin':v.vend==='gerente'?'Gerente':'V'+v.vend);
+      fv([v.nro,'Fact.'+v.tipo,v.cli?.nom||'-',pl[v.pago]||v.pago,money(v.total),vn],false,i%2?[248,248,248]:null);});
+    y+=4;
+  }
+  // Gastos
+  if(r.gastos&&r.gastos.length){
+    titulo('Gastos del dia');
+    r.gastos.forEach((g,i)=>{seg(6.4);if(i%2){doc.setFillColor(248,248,248);doc.rect(MX,y-4,W,6,'F');}
+      doc.setFont('helvetica','normal');doc.setFontSize(9);doc.setTextColor(0);
+      let d=_tx(g.desc);while(doc.getTextWidth(d)>W-70&&d.length>3)d=d.slice(0,-2);
+      T(d,MX+2,y);T(g.cat,MX+W-48,y);doc.setTextColor(192,57,43);doc.setFont('helvetica','bold');T(money(g.monto),MX+W-3,y,{align:'right'});doc.setTextColor(0);y+=6;});
+  }
+  pie();
+  return doc;
+}
+let _cierreBlob=null,_cierreKey='';
+async function previsualizarCierre(){
+  const hoy=getFechaHoy();
+  const nombre='Cierre-de-caja-'+hoy+'.pdf';
+  const movil=/iPhone|iPad|iPod|Android/i.test(navigator.userAgent)||(navigator.maxTouchPoints>1&&/Mac/i.test(navigator.platform||''));
+  let ventana=null;
+  if(!movil){try{ventana=window.open('','_blank');}catch(e){ventana=null;}}
+  try{
+    await _cargarJsPDF();
+    const r=generarResumen(hoy);
+    const doc=generarPDFCierre(r,hoy);
+    _cierreBlob=doc.output('blob');
+    if(!movil){
+      const u=URL.createObjectURL(_cierreBlob);
+      if(ventana){ventana.location.href=u;}else{const a=document.createElement('a');a.href=u;a.download=nombre;document.body.appendChild(a);a.click();a.remove();}
+      setTimeout(function(){URL.revokeObjectURL(u);},120000);
+      return;
+    }
+    const file=new File([_cierreBlob],nombre,{type:'application/pdf'});
+    if(navigator.canShare&&navigator.canShare({files:[file]})){
+      try{await navigator.share({files:[file],title:nombre});}
+      catch(e){if(!e||e.name!=='AbortError'){mostrarBtnCierre(file,nombre);}}
+      return;
+    }
+    mostrarBtnCierre(file,nombre);
+  }catch(e){
+    try{if(ventana)ventana.close();}catch(_){}
+    alert('No se pudo generar el PDF: '+(e&&e.message?e.message:e));
+  }
+}
+function mostrarBtnCierre(file,nombre){
+  // iOS exige un toque directo para compartir: se ofrece un botón
+  const ov=document.createElement('div');
+  ov.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.75);z-index:99999;display:flex;align-items:center;justify-content:center';
+  ov.innerHTML='<div style="background:#0f1c33;border:1px solid #2d7fba;border-radius:14px;padding:24px;text-align:center;max-width:320px;color:#fff;font-family:Arial,sans-serif"><div style="font-size:16px;font-weight:700;margin-bottom:14px">PDF del cierre listo</div><button id="cierreEnviar" style="width:100%;padding:14px;background:#2d7fba;color:#fff;border:none;border-radius:10px;font-size:15px;font-weight:700;margin-bottom:10px">Enviar / Imprimir PDF</button><button id="cierreCerrar" style="width:100%;padding:12px;background:#444;color:#fff;border:none;border-radius:10px;font-size:14px">Cerrar</button></div>';
+  document.body.appendChild(ov);
+  document.getElementById('cierreCerrar').onclick=function(){ov.remove();};
+  document.getElementById('cierreEnviar').onclick=async function(){
+    try{await navigator.share({files:[file],title:nombre});ov.remove();}
+    catch(e){if(e&&e.name==='AbortError')return;const u=URL.createObjectURL(_cierreBlob);const a=document.createElement('a');a.href=u;a.download=nombre;document.body.appendChild(a);a.click();a.remove();ov.remove();}
+  };
 }
 
 // HISTORIAL CAJAS
