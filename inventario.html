@@ -1357,6 +1357,9 @@ function _planBolsas(){
   nuevos.push(R('Mosquitera 1.20 m ancho','Mosquitera',25,'Rollo de 25 metros, 1.20 m de ancho'));
   nuevos.push(R('Mosquitera 0.70 m ancho','Mosquitera',25,'Rollo de 25 metros, 0.70 m de ancho'));
   nuevos.push(R('Mosquitera 1.00 m ancho','Mosquitera',25,'Rollo de 25 metros, 1.00 m de ancho'));
+  nuevos.push(R('Plastico Cristal','Plasticos',25,'Rollo de 25 metros'));
+  nuevos.push(R('Hule Laminado','Hule',25,'Rollo de 25 metros'));
+  nuevos.push(R('Cuerina Plavinil','Cuerina',25,'Rollo de 25 metros'));
   const T=(n,esp)=>({nombre:n,categoria:'Telgopor',unidad:'unidad',formas:[{id:'F001',nombre:'Por unidad',unidad:'unidad',factorStock:1,precioExtra:0}],esp:esp});
   nuevos.push(T('Telgopor Plancha 1x1 m x 2 cm','Plancha de 1 m x 1 m, espesor 2 cm'));
   nuevos.push(T('Telgopor Plancha 1x2 m x 2 cm','Plancha de 1 m x 2 m, espesor 2 cm'));
@@ -1369,14 +1372,17 @@ function ordenarBolsas(){
   const aCrear=_planBolsas().filter(n=>!existentes.has(norm(n.nombre)));
   const p80=prods.find(x=>x.id==='PROD-0080'), p81=prods.find(x=>x.id==='PROD-0081');
   const mal=prods.filter(x=>{const n=parseInt((x.id||'').replace('PROD-',''))||0;return n>=82&&n<=100&&x.categoria==='Silobolsas'&&x.activo!==false;});
+  const RAFIA_ROLLO={'PROD-0070':100,'PROD-0071':300,'PROD-0072':200,'PROD-0073':200};
+  const rafias=prods.filter(x=>RAFIA_ROLLO[x.id]&&!(x.formas||[]).some(f=>f.nombre==='Por rollo'));
   const rn80=p80&&p80.nombre!=='Silobolsa 6 pies x 60 m';
   const rn81=p81&&p81.nombre!=='Silobolsa 9 pies x 75 m x 250 micrones';
-  if(!aCrear.length&&!mal.length&&!rn80&&!rn81){alert('Todo ya está ordenado. No hay nada para cambiar.');return;}
+  if(!aCrear.length&&!mal.length&&!rn80&&!rn81&&!rafias.length){alert('Todo ya está ordenado. No hay nada para cambiar.');return;}
   const msg='ORDENAR SILOBOLSAS Y BOLSAS\n\n'
     +(rn80?'• "'+p80.nombre+'" pasa a "Silobolsa 6 pies x 60 m" (stock se mantiene: '+p80.stock+').\n':'')
     +(rn81?'• "'+p81.nombre+'" pasa a "Silobolsa 9 pies x 75 m x 250 micrones" y su stock vuelve a 0 (tenía '+p81.stock+'; era de bolsas).\n':'')
     +(mal.length?'• '+mal.length+' productos mal cargados como silobolsa quedan INACTIVOS (no se borran, conservan su stock e historial).\n':'')
-    +(aCrear.length?'• Se crean '+aCrear.length+' productos nuevos (bolsas, bicapa en rollo, mosquitera y telgopor) con stock 0.\n':'')
+    +(rafias.length?'• '+rafias.length+' rafias reciben la forma de venta "Por rollo" (100, 300, 200 y 200 metros).\n':'')
+    +(aCrear.length?'• Se crean '+aCrear.length+' productos nuevos (bolsas, rollos, mosquitera, cristal, hule, cuerina y telgopor) con stock 0.\n':'')
     +'\n¿Aplicar?';
   if(!confirm(msg))return;
   const ahora=new Date().toISOString();
@@ -1388,6 +1394,7 @@ function ordenarBolsas(){
     x.observaciones=((x.observaciones?x.observaciones+' | ':'')+'Bolsa mal cargada como silobolsa. Stock anterior informado: '+x.stock+'.').slice(0,300);
     hist(x,'desactivacion',true,false,'Reordenamiento: era una bolsa cargada como silobolsa');
   });
+  rafias.forEach(x=>{x.formas=x.formas||[];x.formas.push({id:'F002',nombre:'Por rollo',unidad:'rollo',factorStock:RAFIA_ROLLO[x.id],precioExtra:0});hist(x,'edicion','Por metro','Por metro / Por rollo ('+RAFIA_ROLLO[x.id]+' m)','Reordenamiento: se agrega venta por rollo');});
   let maxNum=prods.reduce((m,x)=>{const n=parseInt((x.id||'').replace('PROD-',''))||0;return n>m?n:m;},0);
   aCrear.forEach(nombre=>{
     maxNum++;
