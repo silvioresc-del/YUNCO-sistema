@@ -389,6 +389,7 @@ button[title] { cursor: pointer; }
       <div style="display:flex;gap:10px;flex-wrap:wrap">
         <button class="btn btn-primario" onclick="ejecutarMigracion()">🔄 Migrar productos desde código</button>
         <button class="btn btn-outline" onclick="renderEstadoDatos()" title="Actualizar estado de datos">↻ Actualizar estado</button>
+        <button class="btn btn-primario" onclick="ordenarBolsas()" title="Ordena silobolsas y crea las bolsas por medida y color">🧹 Ordenar silobolsas y bolsas</button>
         <button class="btn btn-rojo" onclick="forzarMigracion()" title="Forzar re-migración desde código">⚠️ Forzar re-migración</button>
       </div>
       <p style="font-size:11px;color:var(--muted);margin-top:10px">
@@ -1336,6 +1337,57 @@ function ingresarMercaderia(id){
   // Change modal title
   document.querySelector('#modalAjuste h2').textContent = '📥 Ingreso de Mercadería';
   document.getElementById('modalAjuste').classList.add('abierto');
+}
+
+
+// ── ORDENAR SILOBOLSAS Y BOLSAS (corrección única, se puede repetir sin duplicar) ──
+function _planBolsas(){
+  const MEDIDAS_BOLSA=['43x84','45x80','47x84','47x84 P','47x90','47x98','47x102','50x98','52x98','54x98','54x98 C','57x98-62','57x98-66','57x98-C','57x98-70','57x98-750','57x98-80','57x102','57x105'];
+  const LAMINADAS=['47x80 1C2C','50x84','50x84 1C3C','54x98','54x98 1C3C','57x98','57x105','57x98 1C3C','47x84 2C2C IMP'];
+  const BOLSONES=['70x120','90x160'];
+  const COLORES=['Blanca','Azul','Roja','Verde','Marrón'];
+  const nuevos=[];
+  MEDIDAS_BOLSA.forEach(m=>COLORES.forEach(c=>nuevos.push('Bolsa '+m+' '+c)));
+  LAMINADAS.forEach(m=>nuevos.push('Bolsa Laminada '+m));
+  BOLSONES.forEach(m=>nuevos.push('Bolsón '+m));
+  return nuevos;
+}
+function ordenarBolsas(){
+  const prods=getProductos();
+  const norm=t=>String(t||'').trim().toLowerCase();
+  const existentes=new Set(prods.map(x=>norm(x.nombre)));
+  const aCrear=_planBolsas().filter(n=>!existentes.has(norm(n)));
+  const p80=prods.find(x=>x.id==='PROD-0080'), p81=prods.find(x=>x.id==='PROD-0081');
+  const mal=prods.filter(x=>{const n=parseInt((x.id||'').replace('PROD-',''))||0;return n>=82&&n<=100&&x.categoria==='Silobolsas'&&x.activo!==false;});
+  const rn80=p80&&p80.nombre!=='Silobolsa 6 pies x 60 m';
+  const rn81=p81&&p81.nombre!=='Silobolsa 9 pies x 75 m x 250 micrones';
+  if(!aCrear.length&&!mal.length&&!rn80&&!rn81){alert('Todo ya está ordenado. No hay nada para cambiar.');return;}
+  const msg='ORDENAR SILOBOLSAS Y BOLSAS\n\n'
+    +(rn80?'• "'+p80.nombre+'" pasa a "Silobolsa 6 pies x 60 m" (stock se mantiene: '+p80.stock+').\n':'')
+    +(rn81?'• "'+p81.nombre+'" pasa a "Silobolsa 9 pies x 75 m x 250 micrones" y su stock vuelve a 0 (tenía '+p81.stock+'; era de bolsas).\n':'')
+    +(mal.length?'• '+mal.length+' productos mal cargados como silobolsa quedan INACTIVOS (no se borran, conservan su stock e historial).\n':'')
+    +(aCrear.length?'• Se crean '+aCrear.length+' productos nuevos de bolsas con stock 0.\n':'')
+    +'\n¿Aplicar?';
+  if(!confirm(msg))return;
+  const ahora=new Date().toISOString();
+  const hist=(prod,tipo,ant,nue,motivo)=>{prod.historial=prod.historial||[];prod.historial.unshift({fecha:ahora,usuario:vAct,usuarioNom:vNombre,tipo:tipo,anterior:ant,nuevo:nue,motivo:motivo});};
+  if(rn80){hist(p80,'edicion',p80.nombre,'Silobolsa 6 pies x 60 m','Reordenamiento de silobolsas');p80.nombre='Silobolsa 6 pies x 60 m';p80.especificaciones='6 pies - 60 metros';}
+  if(rn81){const ant=p81.stock;hist(p81,'ajuste',ant,0,'Reordenamiento: el stock anterior correspondía a bolsas mal cargadas');p81.nombre='Silobolsa 9 pies x 75 m x 250 micrones';p81.especificaciones='9 pies - 75 metros - 250 micrones';p81.stock=0;}
+  mal.forEach(x=>{
+    x.activo=false;
+    x.observaciones=((x.observaciones?x.observaciones+' | ':'')+'Bolsa mal cargada como silobolsa. Stock anterior informado: '+x.stock+'.').slice(0,300);
+    hist(x,'desactivacion',true,false,'Reordenamiento: era una bolsa cargada como silobolsa');
+  });
+  let maxNum=prods.reduce((m,x)=>{const n=parseInt((x.id||'').replace('PROD-',''))||0;return n>m?n:m;},0);
+  aCrear.forEach(nombre=>{
+    maxNum++;
+    const num=String(maxNum).padStart(4,'0');
+    prods.push({id:'PROD-'+num,idLegacy:null,codigo:'COD-'+num,nombre:nombre,descripcion:'',categoria:'Bolsas',marca:'',proveedor:'',observaciones:'',especificaciones:'',dolarizado:false,precioBase:0,unidadStock:'unidad',stock:0,stockMinimo:0,activo:true,formas:[{id:'F001',nombre:'Por unidad',unidad:'unidad',factorStock:1,precioExtra:0}],historial:[]});
+  });
+  saveProductos(prods);
+  if(typeof auditOp==='function')auditOp('ORDEN_BOLSAS','Silobolsas y bolsas ordenadas',{creados:aCrear.length,inactivados:mal.length});
+  try{renderStock();actualizarStats();fillCatFilter();renderEstadoDatos();}catch(e){}
+  alert('Listo.\n\nCreados: '+aCrear.length+'\nInactivados: '+mal.length+'\n\nAhora cargá el stock de cada bolsa desde la pestaña "Entrada mercadería".');
 }
 
 function toggleActivo(id){
