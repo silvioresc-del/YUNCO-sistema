@@ -522,6 +522,23 @@ function cancelarAuth(){document.getElementById('authOverlay').classList.remove(
 // LOGIN
 
 
+// PESTAÑAS (Ventas / Gastos / Cta. Cte. / Historial)
+function goTab(t){
+  document.querySelectorAll('.panel').forEach(function(p){p.classList.remove('activo');});
+  document.querySelectorAll('.tabs .tab').forEach(function(tb){tb.classList.remove('activo');});
+  const panel=document.getElementById('panel-'+t);
+  if(panel)panel.classList.add('activo');
+  document.querySelectorAll('.tabs .tab').forEach(function(tb){
+    if(tb.getAttribute('onclick')==="goTab('"+t+"')")tb.classList.add('activo');
+  });
+  try{
+    if(t==='ventas')renderVentas();
+    else if(t==='gastos')renderGastos();
+    else if(t==='ctacte')renderCtaCte();
+    else if(t==='histcajas')renderHistCajas();
+  }catch(e){console.error(e);}
+}
+
 function goHistorialCajas(){document.getElementById('viewCerrada').style.display='none';document.getElementById('viewAbierta').style.display='block';setTimeout(()=>goTab('histcajas'),100);}
 
 // INIT CAJA
