@@ -389,7 +389,7 @@ button[title] { cursor: pointer; }
       <div style="display:flex;gap:10px;flex-wrap:wrap">
         <button class="btn btn-primario" onclick="ejecutarMigracion()">🔄 Migrar productos desde código</button>
         <button class="btn btn-outline" onclick="renderEstadoDatos()" title="Actualizar estado de datos">↻ Actualizar estado</button>
-        <button class="btn btn-primario" onclick="ordenarBolsas()" title="Ordena silobolsas y crea las bolsas por medida y color">🧹 Ordenar silobolsas y bolsas</button>
+        <button class="btn btn-primario" onclick="ordenarBolsas()" title="Ordena silobolsas y crea bolsas, bicapa en rollo, mosquitera y telgopor">🧹 Ordenar silobolsas y bolsas</button>
         <button class="btn btn-rojo" onclick="forzarMigracion()" title="Forzar re-migración desde código">⚠️ Forzar re-migración</button>
       </div>
       <p style="font-size:11px;color:var(--muted);margin-top:10px">
@@ -1346,17 +1346,27 @@ function _planBolsas(){
   const LAMINADAS=['47x80 1C2C','50x84','50x84 1C3C','54x98','54x98 1C3C','57x98','57x105','57x98 1C3C','47x84 2C2C IMP'];
   const BOLSONES=['70x120','90x160'];
   const COLORES=['Blanca','Azul','Roja','Verde','Marrón'];
+  const B=n=>({nombre:n,categoria:'Bolsas',unidad:'unidad',formas:[{id:'F001',nombre:'Por unidad',unidad:'unidad',factorStock:1,precioExtra:0}],esp:''});
   const nuevos=[];
-  MEDIDAS_BOLSA.forEach(m=>COLORES.forEach(c=>nuevos.push('Bolsa '+m+' '+c)));
-  LAMINADAS.forEach(m=>nuevos.push('Bolsa Laminada '+m));
-  BOLSONES.forEach(m=>nuevos.push('Bolsón '+m));
+  MEDIDAS_BOLSA.forEach(m=>COLORES.forEach(c=>nuevos.push(B('Bolsa '+m+' '+c))));
+  LAMINADAS.forEach(m=>nuevos.push(B('Bolsa Laminada '+m)));
+  BOLSONES.forEach(m=>nuevos.push(B('Bolsón '+m)));
+  // Rollos vendidos por metro y por rollo: el stock se guarda en metros
+  const R=(n,cat,m,esp)=>({nombre:n,categoria:cat,unidad:'metro',formas:[{id:'F001',nombre:'Por metro',unidad:'metro',factorStock:1,precioExtra:0},{id:'F002',nombre:'Por rollo',unidad:'rollo',factorStock:m,precioExtra:0}],esp:esp});
+  nuevos.push(R('Plastico Bicapa Rollo 50 m x 12 m ancho','Plasticos',50,'Rollo de 50 metros, 12 metros de ancho'));
+  nuevos.push(R('Mosquitera 1.20 m ancho','Mosquitera',25,'Rollo de 25 metros, 1.20 m de ancho'));
+  nuevos.push(R('Mosquitera 0.70 m ancho','Mosquitera',25,'Rollo de 25 metros, 0.70 m de ancho'));
+  nuevos.push(R('Mosquitera 1.00 m ancho','Mosquitera',25,'Rollo de 25 metros, 1.00 m de ancho'));
+  const T=(n,esp)=>({nombre:n,categoria:'Telgopor',unidad:'unidad',formas:[{id:'F001',nombre:'Por unidad',unidad:'unidad',factorStock:1,precioExtra:0}],esp:esp});
+  nuevos.push(T('Telgopor Plancha 1x1 m x 2 cm','Plancha de 1 m x 1 m, espesor 2 cm'));
+  nuevos.push(T('Telgopor Plancha 1x2 m x 2 cm','Plancha de 1 m x 2 m, espesor 2 cm'));
   return nuevos;
 }
 function ordenarBolsas(){
   const prods=getProductos();
   const norm=t=>String(t||'').trim().toLowerCase();
   const existentes=new Set(prods.map(x=>norm(x.nombre)));
-  const aCrear=_planBolsas().filter(n=>!existentes.has(norm(n)));
+  const aCrear=_planBolsas().filter(n=>!existentes.has(norm(n.nombre)));
   const p80=prods.find(x=>x.id==='PROD-0080'), p81=prods.find(x=>x.id==='PROD-0081');
   const mal=prods.filter(x=>{const n=parseInt((x.id||'').replace('PROD-',''))||0;return n>=82&&n<=100&&x.categoria==='Silobolsas'&&x.activo!==false;});
   const rn80=p80&&p80.nombre!=='Silobolsa 6 pies x 60 m';
@@ -1366,7 +1376,7 @@ function ordenarBolsas(){
     +(rn80?'• "'+p80.nombre+'" pasa a "Silobolsa 6 pies x 60 m" (stock se mantiene: '+p80.stock+').\n':'')
     +(rn81?'• "'+p81.nombre+'" pasa a "Silobolsa 9 pies x 75 m x 250 micrones" y su stock vuelve a 0 (tenía '+p81.stock+'; era de bolsas).\n':'')
     +(mal.length?'• '+mal.length+' productos mal cargados como silobolsa quedan INACTIVOS (no se borran, conservan su stock e historial).\n':'')
-    +(aCrear.length?'• Se crean '+aCrear.length+' productos nuevos de bolsas con stock 0.\n':'')
+    +(aCrear.length?'• Se crean '+aCrear.length+' productos nuevos (bolsas, bicapa en rollo, mosquitera y telgopor) con stock 0.\n':'')
     +'\n¿Aplicar?';
   if(!confirm(msg))return;
   const ahora=new Date().toISOString();
@@ -1382,7 +1392,7 @@ function ordenarBolsas(){
   aCrear.forEach(nombre=>{
     maxNum++;
     const num=String(maxNum).padStart(4,'0');
-    prods.push({id:'PROD-'+num,idLegacy:null,codigo:'COD-'+num,nombre:nombre,descripcion:'',categoria:'Bolsas',marca:'',proveedor:'',observaciones:'',especificaciones:'',dolarizado:false,precioBase:0,unidadStock:'unidad',stock:0,stockMinimo:0,activo:true,formas:[{id:'F001',nombre:'Por unidad',unidad:'unidad',factorStock:1,precioExtra:0}],historial:[]});
+    prods.push({id:'PROD-'+num,idLegacy:null,codigo:'COD-'+num,nombre:nombre.nombre,descripcion:'',categoria:nombre.categoria,marca:'',proveedor:'',observaciones:'',especificaciones:nombre.esp||'',dolarizado:false,precioBase:0,unidadStock:nombre.unidad,stock:0,stockMinimo:0,activo:true,formas:JSON.parse(JSON.stringify(nombre.formas)),historial:[]});
   });
   saveProductos(prods);
   if(typeof auditOp==='function')auditOp('ORDEN_BOLSAS','Silobolsas y bolsas ordenadas',{creados:aCrear.length,inactivados:mal.length});
