@@ -1374,13 +1374,32 @@ function ordenarBolsas(){
   const mal=prods.filter(x=>{const n=parseInt((x.id||'').replace('PROD-',''))||0;return n>=82&&n<=100&&x.categoria==='Silobolsas'&&x.activo!==false;});
   const RAFIA_ROLLO={'PROD-0070':100,'PROD-0071':300,'PROD-0072':200,'PROD-0073':200};
   const rafias=prods.filter(x=>RAFIA_ROLLO[x.id]&&!(x.formas||[]).some(f=>f.nombre==='Por rollo'));
+  // Rollos: venta por metro y por rollo. conv 'rollos' = pasa el stock de rollos a metros; 'agregar' = solo suma la forma por rollo; 'cero' = pasa a metros y el stock se recuenta
+  const CAMBIOS_ROLLO=[
+    {id:'PROD-0114',m:100,t:'rollos'},{id:'PROD-0115',m:100,t:'rollos'},
+    {id:'PROD-0060',m:25,t:'rollos',nombre:'Carton Corrugado'},{id:'PROD-0061',m:50,t:'rollos',nombre:'Cinta para Persiana'},
+    {id:'PROD-0057',t:'cero'},{id:'PROD-0058',t:'cero'},{id:'PROD-0059',t:'cero'},
+    {id:'PROD-0040',m:250,t:'agregar'},{id:'PROD-0041',m:160,t:'agregar'}
+  ];
+  for(let n=42;n<=53;n++)CAMBIOS_ROLLO.push({id:'PROD-00'+n,m:100,t:'agregar'});
+  const cambiosRollo=CAMBIOS_ROLLO.filter(c=>{const x=prods.find(q=>q.id===c.id);if(!x)return false;
+    if(c.t==='agregar')return !(x.formas||[]).some(f=>f.nombre==='Por rollo');
+    return x.unidadStock==='rollo';});
+  // Venta por kg de las sogas: metros por kilo (3 a 18 informados; 7, 20, 22 y 24 estimados proporcionalmente)
+  const KG_SOGA={'PROD-0040':250,'PROD-0041':143,'PROD-0042':88,'PROD-0043':68,'PROD-0044':45,'PROD-0045':33,'PROD-0046':21,'PROD-0047':15,'PROD-0048':12,'PROD-0049':8,'PROD-0050':6.8,'PROD-0051':5.5,'PROD-0052':4.6,'PROD-0053':3.8};
+  const kgSogas=prods.filter(x=>KG_SOGA[x.id]&&!(x.formas||[]).some(f=>f.nombre==='Por kg'));
+  const p54=prods.find(x=>x.id==='PROD-0054');
+  const rn54=p54&&p54.nombre!=='Hilo Pickup';
   const rn80=p80&&p80.nombre!=='Silobolsa 6 pies x 60 m';
   const rn81=p81&&p81.nombre!=='Silobolsa 9 pies x 75 m x 250 micrones';
-  if(!aCrear.length&&!mal.length&&!rn80&&!rn81&&!rafias.length){alert('Todo ya está ordenado. No hay nada para cambiar.');return;}
+  if(!aCrear.length&&!mal.length&&!rn80&&!rn81&&!rafias.length&&!cambiosRollo.length&&!rn54&&!kgSogas.length){alert('Todo ya está ordenado. No hay nada para cambiar.');return;}
   const msg='ORDENAR SILOBOLSAS Y BOLSAS\n\n'
     +(rn80?'• "'+p80.nombre+'" pasa a "Silobolsa 6 pies x 60 m" (stock se mantiene: '+p80.stock+').\n':'')
     +(rn81?'• "'+p81.nombre+'" pasa a "Silobolsa 9 pies x 75 m x 250 micrones" y su stock vuelve a 0 (tenía '+p81.stock+'; era de bolsas).\n':'')
     +(mal.length?'• '+mal.length+' productos mal cargados como silobolsa quedan INACTIVOS (no se borran, conservan su stock e historial).\n':'')
+    +(cambiosRollo.length?'• '+cambiosRollo.length+' productos (lona avicola, sogas, corrugado, persiana y revestida) cambian a venta por metro/rollo. Lona, corrugado y persiana conservan su stock convertido a metros; la soga revestida queda en 0 para recontar.\n':'')
+    +(kgSogas.length?'• '+kgSogas.length+' sogas reciben la venta "Por kg" (metros por kilo segun tu lista; 7, 20, 22 y 24 son estimados).\n':'')
+    +(rn54?'• "'+p54.nombre+'" pasa a llamarse "Hilo Pickup" (sigue por rollo).\n':'')
     +(rafias.length?'• '+rafias.length+' rafias reciben la forma de venta "Por rollo" (100, 300, 200 y 200 metros).\n':'')
     +(aCrear.length?'• Se crean '+aCrear.length+' productos nuevos (bolsas, rollos, mosquitera, cristal, hule, cuerina y telgopor) con stock 0.\n':'')
     +'\n¿Aplicar?';
@@ -1395,6 +1414,17 @@ function ordenarBolsas(){
     hist(x,'desactivacion',true,false,'Reordenamiento: era una bolsa cargada como silobolsa');
   });
   rafias.forEach(x=>{x.formas=x.formas||[];x.formas.push({id:'F002',nombre:'Por rollo',unidad:'rollo',factorStock:RAFIA_ROLLO[x.id],precioExtra:0});hist(x,'edicion','Por metro','Por metro / Por rollo ('+RAFIA_ROLLO[x.id]+' m)','Reordenamiento: se agrega venta por rollo');});
+  cambiosRollo.forEach(c=>{
+    const x=prods.find(q=>q.id===c.id);
+    const fM={id:'F001',nombre:'Por metro',unidad:'metro',factorStock:1,precioExtra:0};
+    if(c.t==='agregar'){x.formas.push({id:'F002',nombre:'Por rollo',unidad:'rollo',factorStock:c.m,precioExtra:0});hist(x,'edicion','Por metro','Por metro / Por rollo ('+c.m+' m)','Reordenamiento: se agrega venta por rollo');}
+    else if(c.t==='rollos'){const ant=x.stock;if(c.nombre){hist(x,'edicion',x.nombre,c.nombre,'Reordenamiento de nombre');x.nombre=c.nombre;}
+      x.unidadStock='metro';x.stock=Math.round(ant*c.m*100)/100;x.formas=[fM,{id:'F002',nombre:'Por rollo',unidad:'rollo',factorStock:c.m,precioExtra:0}];
+      x.especificaciones='Rollo de '+c.m+' metros';hist(x,'ajuste',ant+' rollos',x.stock+' metros','Reordenamiento: stock pasado a metros (rollo de '+c.m+' m)');}
+    else if(c.t==='cero'){const ant=x.stock;x.unidadStock='metro';x.formas=[fM];x.observaciones=((x.observaciones?x.observaciones+' | ':'')+'Pasó de rollos a metros. Stock anterior: '+ant+' rollos (recontar en metros).').slice(0,300);x.stock=0;hist(x,'ajuste',ant+' rollos','0 metros','Reordenamiento: se vende por metro, hay que recontar');}
+  });
+  kgSogas.forEach(x=>{x.formas.push({id:'F0'+(x.formas.length+1),nombre:'Por kg',unidad:'kg',factorStock:KG_SOGA[x.id],precioExtra:0});hist(x,'edicion','Por metro / Por rollo','Se agrega Por kg ('+KG_SOGA[x.id]+' m por kg)','Reordenamiento: venta por kilo');});
+  if(rn54){hist(p54,'edicion',p54.nombre,'Hilo Pickup','Reordenamiento de nombre');p54.nombre='Hilo Pickup';}
   let maxNum=prods.reduce((m,x)=>{const n=parseInt((x.id||'').replace('PROD-',''))||0;return n>m?n:m;},0);
   aCrear.forEach(nombre=>{
     maxNum++;
