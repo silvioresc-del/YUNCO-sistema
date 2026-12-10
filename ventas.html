@@ -1654,7 +1654,8 @@ function getItemsFrom(bodyId){
       iva: sel[0]?.value||21,
       prodId: tr.dataset.prodId||null,
       formaId: tr.dataset.formaId||null,
-      factorStock: parseFloat(tr.dataset.factorStock||1)
+      factorStock: parseFloat(tr.dataset.factorStock||1),
+      stockDescuento: (parseFloat(tr.dataset.rollos||0)>0 && parseFloat(tr.dataset.rolloM||0)>0) ? parseFloat(tr.dataset.rollos)*parseFloat(tr.dataset.rolloM) : null
     });
   });
   return items;
@@ -2344,6 +2345,18 @@ function selProdItemNuevo(rowId, prodId, formaId, calcFn){
   tr.dataset.prodId = p.id;
   tr.dataset.formaId = forma.id;
   tr.dataset.factorStock = forma.factorStock;
+  // Venta por kg de rollos enteros: el stock baja por rollo, no por kg
+  tr.dataset.rollos = ''; tr.dataset.rolloM = '';
+  const _old = document.getElementById(rowId+'_rollos'); if(_old) _old.parentNode.remove();
+  const _fr = (p.formas||[]).find(f => /rollo/i.test(f.nombre));
+  if(/kg/i.test(forma.nombre) && _fr && descInput){
+    tr.dataset.rolloM = _fr.factorStock;
+    const dv = document.createElement('div');
+    dv.style.cssText = 'margin-top:4px;font-size:11px;color:#8ba5be';
+    dv.innerHTML = 'Rollos enteros pesados: <input type="number" min="0" step="1" id="'+rowId+'_rollos" placeholder="0" style="width:60px;display:inline-block;text-align:right"> (descuenta '+_fr.factorStock+' m c/u del stock, sin importar los kg)';
+    descInput.parentNode.insertBefore(dv, document.getElementById(rowId+'_res'));
+    dv.querySelector('input').addEventListener('input', function(){ tr.dataset.rollos = this.value; });
+  }
 
   // inp[0]=cod, inp[1]=desc, inp[2]=cant, inp[3]=unidad, inp[4]=precio, inp[5]=subtotal
   const allInputs = tr.querySelectorAll('input');
@@ -2711,7 +2724,7 @@ function procesar(modo){
       if(!it.prodId)return;
       const p=prodsRaw.find(x=>x.id===it.prodId||String(x.idLegacy)===String(it.prodId));
       if(!p)return;
-      const pedido=(parseFloat(it.cant)||0)*(parseFloat(it.factorStock)||1);
+      const pedido=(it.stockDescuento>0)?it.stockDescuento:(parseFloat(it.cant)||0)*(parseFloat(it.factorStock)||1);
       const disp=parseFloat(p.stock||0);
       if(disp<pedido){
         sinStock.push(p.nombre+' (disponible: '+disp.toLocaleString('es-AR')+' '+(p.unidadStock||'')+', pedido: '+pedido.toLocaleString('es-AR')+')');
@@ -3337,7 +3350,7 @@ function descontarStockVenta(items, nroComp){
       const cant = parseFloat(item.cant||1);
       const factor = parseFloat(item.factorStock||1);
       const anterior = parseFloat(p.stock||0);
-      p.stock = Math.max(0, anterior - (cant * factor));
+      p.stock = Math.max(0, anterior - ((item.stockDescuento>0)?item.stockDescuento:(cant * factor)));
       if(!p.historial) p.historial = [];
       p.historial.unshift({
         fecha: new Date().toISOString(),
