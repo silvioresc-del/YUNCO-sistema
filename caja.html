@@ -863,7 +863,19 @@ function generarResumen(fecha){
     else if(x.medio==='qr'){qr+=m;c.qr+=m;}else if(x.medio==='tarjeta'){ta+=m;c.ta+=m;}});
   const totGastos=(caja.gastos||[]).reduce((a,g)=>a+parseFloat(g.monto||0),0);
   const cobrado=ef+tr+qr+ta+ch;
-  return{totVentas:totVentas+totCobrosCC,totGastos,cobrado,saldo:cobrado-totGastos,efectivoNeto:ef-totGastos,ef,tr,qr,ta,ch,cc,v,c,totCobrosCC,totVentasDia:totVentas,cantFacturas:ventas.length,gastos:caja.gastos||[],ventas};
+  const prodsAll=S.g('yunco_productos',[]);const mapCat={};prodsAll.forEach(p=>{mapCat[p.id]=p.categoria||'';if(p.idLegacy)mapCat[String(p.idLegacy)]=p.categoria||'';});
+  const rubros={},notasCred=[];
+  ventas.forEach(x=>{
+    if(x.tipo==='NC'){notasCred.push(x);return;}
+    (x.items||[]).forEach(it=>{
+      const rub=(it.prodId&&mapCat[it.prodId])||'Sin rubro';
+      const imp=(parseFloat(it.cant)||0)*(parseFloat(it.precio)||0);
+      (rubros[rub]=rubros[rub]||{total:0,lineas:[]});
+      rubros[rub].total+=imp;
+      rubros[rub].lineas.push({nro:x.nro,tipo:x.tipo,desc:it.desc,cant:it.cant,imp:imp,pago:x.pago,vend:x.vend,hora:x.fecha});
+    });
+  });
+  return{rubros,notasCred,totVentas:totVentas+totCobrosCC,totGastos,cobrado,saldo:cobrado-totGastos,efectivoNeto:ef-totGastos,ef,tr,qr,ta,ch,cc,v,c,totCobrosCC,totVentasDia:totVentas,cantFacturas:ventas.length,gastos:caja.gastos||[],ventas};
 }
 
 
@@ -926,6 +938,41 @@ function generarPDFCierre(r, hoy){
   y+=1;doc.setLineWidth(0.5);doc.line(MX,y-3.5,MX+W,y-3.5);
   fila(['Efectivo en caja (efectivo - gastos)','','',money(r.efectivoNeto)],true,null);
   y+=4;
+  // Ventas por rubro
+  const plR={efectivo:'Efectivo',transferencia:'Transf.',qr:'QR',tarjeta:'Tarjeta',cheque:'Cheque',cuenta_corriente:'Cta.Cte'};
+  const nomV=k=>vends[k]?.nombre||(k==='admin'?'Admin':k==='gerente'?'Gerente':'V'+k);
+  const rubKeys=Object.keys(r.rubros||{}).sort((p,q)=>r.rubros[q].total-r.rubros[p].total);
+  if(rubKeys.length){
+    titulo('Ventas por rubro');
+    const rx=[MX+2,MX+27,MX+W-82,MX+W-62,MX+W-38,MX+W-3];
+    rubKeys.forEach(k=>{
+      const R=r.rubros[k];
+      seg(16);
+      doc.setFillColor(220,230,242);doc.rect(MX,y-4.2,W,6.4,'F');
+      doc.setFont('helvetica','bold');doc.setFontSize(9.5);doc.setTextColor(0);
+      T(k,MX+2,y);T('Total '+money(R.total),MX+W-3,y,{align:'right'});y+=6.8;
+      R.lineas.forEach((l,i)=>{
+        seg(6);
+        if(i%2){doc.setFillColor(248,248,248);doc.rect(MX,y-3.8,W,5.4,'F');}
+        doc.setFont('helvetica','normal');doc.setFontSize(7.8);doc.setTextColor(0);
+        T(l.nro,rx[0],y);
+        let d=_tx(l.desc);while(doc.getTextWidth(d)>rx[2]-rx[1]-2&&d.length>3)d=d.slice(0,-2);T(d,rx[1],y);
+        T('x'+l.cant,rx[3]-2,y,{align:'right'});
+        T(plR[l.pago]||l.pago||'-',rx[3],y);
+        let vn=_tx(nomV(l.vend));T(vn,rx[4],y);
+        T(money(l.imp),rx[5],y,{align:'right'});
+        y+=5.4;
+      });
+      y+=3;
+    });
+    y+=1;
+  }
+  if(r.notasCred&&r.notasCred.length){
+    titulo('Notas de credito del dia (restan)');
+    r.notasCred.forEach((v,i)=>{seg(6);doc.setFont('helvetica','normal');doc.setFontSize(8.5);doc.setTextColor(192,57,43);
+      T(v.nro+'  '+(v.cli?.nom||'-')+'  ('+nomV(v.vend)+')',MX+2,y);T('- '+money(v.total),MX+W-3,y,{align:'right'});doc.setTextColor(0);y+=6;});
+    y+=3;
+  }
   // Comprobantes
   if(r.ventas.length){
     titulo('Comprobantes del dia ('+r.cantFacturas+')');
@@ -936,7 +983,7 @@ function generarPDFCierre(r, hoy){
       T(c[0],xs[0],y);T(c[1],xs[1],y);let cl=_tx(c[2]);while(doc.getTextWidth(cl)>xs[3]-xs[2]-3&&cl.length>3)cl=cl.slice(0,-2);T(cl,xs[2],y);T(c[3],xs[3],y);T(c[4],xs[4],y,{align:'right'});T(c[5],xs[5],y,{align:'right'});y+=6;}
     fv(['N','Tipo','Cliente','Pago','Total','Vend.'],true,[235,235,235]);
     r.ventas.forEach((v,i)=>{const vn=vends[v.vend]?.nombre||(v.vend==='admin'?'Admin':v.vend==='gerente'?'Gerente':'V'+v.vend);
-      fv([v.nro,'Fact.'+v.tipo,v.cli?.nom||'-',pl[v.pago]||v.pago,money(v.total),vn],false,i%2?[248,248,248]:null);});
+      fv([v.nro,(v.tipo==='INTERNO'?'Interno':v.tipo==='NC'||v.tipo==='ND'?v.tipo:'Fact.'+v.tipo),v.cli?.nom||'-',pl[v.pago]||v.pago,money(v.total),vn],false,i%2?[248,248,248]:null);});
     y+=4;
   }
   // Gastos
