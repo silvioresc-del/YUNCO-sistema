@@ -1345,7 +1345,7 @@ function _planBolsas(){
   const MEDIDAS_BOLSA=['43x84','45x80','47x84','47x84 P','47x90','47x98','47x102','50x98','52x98','54x98','54x98 C','57x98-62','57x98-66','57x98-C','57x98-70','57x98-750','57x98-80','57x102','57x105'];
   const LAMINADAS=['47x80 1C2C','50x84','50x84 1C3C','54x98','54x98 1C3C','57x98','57x105','57x98 1C3C','47x84 2C2C IMP'];
   const BOLSONES=['70x120','90x160'];
-  const COLORES=['Blanca','Azul','Roja','Verde','Marrón'];
+  const COLORES=['Blanca','Azul','Roja','Verde','Marrón','Amarilla'];
   const B=n=>({nombre:n,categoria:'Bolsas',unidad:'unidad',formas:[{id:'F001',nombre:'Por unidad',unidad:'unidad',factorStock:1,precioExtra:0}],esp:''});
   const nuevos=[];
   MEDIDAS_BOLSA.forEach(m=>COLORES.forEach(c=>nuevos.push(B('Bolsa '+m+' '+c))));
@@ -1386,18 +1386,24 @@ function ordenarBolsas(){
     if(c.t==='agregar')return !(x.formas||[]).some(f=>f.nombre==='Por rollo');
     return x.unidadStock==='rollo';});
   // Venta por kg de las sogas: metros por kilo (3 a 18 informados; 7, 20, 22 y 24 estimados proporcionalmente)
-  const KG_SOGA={'PROD-0040':250,'PROD-0041':143,'PROD-0042':88,'PROD-0043':68,'PROD-0044':45,'PROD-0045':33,'PROD-0046':21,'PROD-0047':15,'PROD-0048':12,'PROD-0049':8,'PROD-0050':6.8,'PROD-0051':5.5,'PROD-0052':4.6,'PROD-0053':3.8};
-  const kgSogas=prods.filter(x=>KG_SOGA[x.id]&&!(x.formas||[]).some(f=>f.nombre==='Por kg'));
+  const KG_SOGA={'PROD-0040':250,'PROD-0041':143,'PROD-0042':88,'PROD-0043':68,'PROD-0044':42.55,'PROD-0045':33,'PROD-0046':21,'PROD-0047':15,'PROD-0048':12,'PROD-0049':8,'PROD-0050':6.8,'PROD-0051':5.75,'PROD-0052':4.76,'PROD-0053':4.44};
+  const kgSogas=prods.filter(x=>KG_SOGA[x.id]&&!(x.formas||[]).some(f=>f.nombre==='Por kg'&&Math.abs(f.factorStock-KG_SOGA[x.id])<0.001));
+  // Sogas 3 a 24: el stock cargado eran rollos; se pasa a metros (una sola vez)
+  const ROLLO_SOGA={'PROD-0040':250,'PROD-0041':160};
+  for(let n=42;n<=53;n++)ROLLO_SOGA['PROD-00'+n]=100;
+  const MARCA_SOGA='sogas rollos a metros';
+  const stockSogas=prods.filter(x=>ROLLO_SOGA[x.id]&&!(x.historial||[]).some(h=>String(h.motivo||'').indexOf(MARCA_SOGA)>=0));
   const p54=prods.find(x=>x.id==='PROD-0054');
   const rn54=p54&&p54.nombre!=='Hilo Pickup';
   const rn80=p80&&p80.nombre!=='Silobolsa 6 pies x 60 m';
   const rn81=p81&&p81.nombre!=='Silobolsa 9 pies x 75 m x 250 micrones';
-  if(!aCrear.length&&!mal.length&&!rn80&&!rn81&&!rafias.length&&!cambiosRollo.length&&!rn54&&!kgSogas.length){alert('Todo ya está ordenado. No hay nada para cambiar.');return;}
+  if(!aCrear.length&&!mal.length&&!rn80&&!rn81&&!rafias.length&&!cambiosRollo.length&&!rn54&&!kgSogas.length&&!stockSogas.length){alert('Todo ya está ordenado. No hay nada para cambiar.');return;}
   const msg='ORDENAR SILOBOLSAS Y BOLSAS\n\n'
     +(rn80?'• "'+p80.nombre+'" pasa a "Silobolsa 6 pies x 60 m" (stock se mantiene: '+p80.stock+').\n':'')
     +(rn81?'• "'+p81.nombre+'" pasa a "Silobolsa 9 pies x 75 m x 250 micrones" y su stock vuelve a 0 (tenía '+p81.stock+'; era de bolsas).\n':'')
     +(mal.length?'• '+mal.length+' productos mal cargados como silobolsa quedan INACTIVOS (no se borran, conservan su stock e historial).\n':'')
     +(cambiosRollo.length?'• '+cambiosRollo.length+' productos (lona avicola, sogas, corrugado, persiana y revestida) cambian a venta por metro/rollo. Lona, corrugado y persiana conservan su stock convertido a metros; la soga revestida queda en 0 para recontar.\n':'')
+    +(stockSogas.length?'• El stock de '+stockSogas.length+' sogas (3 a 24) se multiplica por los metros de su rollo (250, 160 y 100): eran rollos.\n':'')
     +(kgSogas.length?'• '+kgSogas.length+' sogas reciben la venta "Por kg" (metros por kilo segun tu lista; 7, 20, 22 y 24 son estimados).\n':'')
     +(rn54?'• "'+p54.nombre+'" pasa a llamarse "Hilo Pickup" (sigue por rollo).\n':'')
     +(rafias.length?'• '+rafias.length+' rafias reciben la forma de venta "Por rollo" (100, 300, 200 y 200 metros).\n':'')
@@ -1423,7 +1429,8 @@ function ordenarBolsas(){
       x.especificaciones='Rollo de '+c.m+' metros';hist(x,'ajuste',ant+' rollos',x.stock+' metros','Reordenamiento: stock pasado a metros (rollo de '+c.m+' m)');}
     else if(c.t==='cero'){const ant=x.stock;x.unidadStock='metro';x.formas=[fM];x.observaciones=((x.observaciones?x.observaciones+' | ':'')+'Pasó de rollos a metros. Stock anterior: '+ant+' rollos (recontar en metros).').slice(0,300);x.stock=0;hist(x,'ajuste',ant+' rollos','0 metros','Reordenamiento: se vende por metro, hay que recontar');}
   });
-  kgSogas.forEach(x=>{x.formas.push({id:'F0'+(x.formas.length+1),nombre:'Por kg',unidad:'kg',factorStock:KG_SOGA[x.id],precioExtra:0});hist(x,'edicion','Por metro / Por rollo','Se agrega Por kg ('+KG_SOGA[x.id]+' m por kg)','Reordenamiento: venta por kilo');});
+  kgSogas.forEach(x=>{const fk=x.formas.find(f=>f.nombre==='Por kg');if(fk){const a=fk.factorStock;fk.factorStock=KG_SOGA[x.id];hist(x,'edicion',a+' m por kg',KG_SOGA[x.id]+' m por kg','Reordenamiento: metros por kilo segun peso real del rollo');}else{x.formas.push({id:'F0'+(x.formas.length+1),nombre:'Por kg',unidad:'kg',factorStock:KG_SOGA[x.id],precioExtra:0});hist(x,'edicion','Por metro / Por rollo','Se agrega Por kg ('+KG_SOGA[x.id]+' m por kg)','Reordenamiento: venta por kilo');}});
+  stockSogas.forEach(x=>{const ant=x.stock;x.stock=Math.round(ant*ROLLO_SOGA[x.id]*100)/100;hist(x,'ajuste',ant+' rollos',x.stock+' metros','Reordenamiento: '+MARCA_SOGA+' (rollo de '+ROLLO_SOGA[x.id]+' m)');});
   if(rn54){hist(p54,'edicion',p54.nombre,'Hilo Pickup','Reordenamiento de nombre');p54.nombre='Hilo Pickup';}
   let maxNum=prods.reduce((m,x)=>{const n=parseInt((x.id||'').replace('PROD-',''))||0;return n>m?n:m;},0);
   aCrear.forEach(nombre=>{
