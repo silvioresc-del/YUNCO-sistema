@@ -811,7 +811,8 @@ function cerrarCaja(){
   S.s('yunco_caja_' + fechaCierre, cajaDatos);
 
   // Guardar en historial
-  const hist = S.g('yunco_hist_cajas', []);
+  let hist = S.g('yunco_hist_cajas', []);
+  hist = hist.filter(h => h.fecha !== fechaCierre); // si se cierra 2 veces el mismo dia, queda un solo registro (el ultimo, con el total del dia)
   hist.unshift({fecha: fechaCierre, ...cajaDatos.resumen, cierre: cajaDatos.cierre});
   S.s('yunco_hist_cajas', hist);
 

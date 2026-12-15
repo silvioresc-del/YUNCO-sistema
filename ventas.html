@@ -2139,8 +2139,11 @@ function abrirVentanaImpresion(html, titulo){
       body > *:not(#printOverlay){display:none!important;}
       #printOverlay{position:static!important;inset:auto!important;background:#fff!important;overflow:visible!important;height:auto!important;}
       .no-print{display:none!important;}
-      .print-page{margin:0;padding:6mm;width:100%;min-height:auto;box-shadow:none;}
-      @page{size:A4;margin:6mm;}
+      html,body{height:auto!important;}
+      .print-page{margin:0;padding:0;width:100%;min-height:0!important;box-shadow:none;page-break-inside:avoid;break-inside:avoid;}
+      .marco{min-height:232mm!important;page-break-inside:avoid;break-inside:avoid;}
+      .pie{margin-top:1mm;}
+      @page{size:A4;margin:8mm;}
     }
   `;
 
